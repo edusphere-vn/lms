@@ -1,4 +1,7 @@
-// Loc danh sach buoi hoc (khong dung DOM, kiem thu bang node).
+// Trạng thái điểm danh và lọc danh sách buổi học (không dùng DOM, kiểm thử bằng node).
+// Nhãn và màu pill của trạng thái điểm danh một buổi (khóa là kết quả sessionStatus).
+export const ATTENDANCE_PILL = { Present: ["Có mặt", "emerald"], Absent: ["Vắng", "amber"], Cancelled: ["Hủy", "rose"], mixed: ["Hỗn hợp", "indigo"], "": ["Chưa điểm danh", "slate"] };
+export const attendancePill = (status) => ATTENDANCE_PILL[status] || ATTENDANCE_PILL[""];
 export function sessionStatus(s) {
   const st = (s.scs || []).map((sc) => s.attendance?.[sc] || ""), set = new Set(st);
   return set.size === 1 ? st[0] : st.includes("Present") ? "Present" : st.includes("Absent") ? "Absent" : set.size ? "mixed" : "";

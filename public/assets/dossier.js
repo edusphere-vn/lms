@@ -1,8 +1,8 @@
 // Hồ sơ lớp của một học viên (theo mẫu file báo cáo gốc), dùng chung cho giáo viên, admin, học viên và agency:
 // General (thông tin, bảng cấp độ, bảng quy đổi, điểm danh), RC1..RCn (các buổi học + EVALUATION cuối RC), Buổi mới.
 // Quyền theo vai trò (ctx.role): teacher/admin nhập được buổi học và đánh giá, admin duyệt đánh giá, student/agency chỉ xem phần đã duyệt.
-import { doc, updateDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-import { API_BASE } from "./firebase.js";
+import { doc, updateDoc, setDoc } from "./firebase.js";
+import { callApi } from "./data.js";
 import { isCounted } from "./rc-core.js";
 import { RUBRICS } from "./defaults.js";
 import { CEFR_CRITERION_RANGES, EVAL_STATUS, evalSpec, computeResult, validateScores, makeEvaluation, evalId, kindOf, totalOf, levelOf } from "./eval-core.js";
@@ -16,10 +16,7 @@ export const rcOf = (s, sc) => s.rc?.[sc] || (s.scs?.[0] === sc && s.rcNo ? { no
 // Nhờ Worker tính lại số RC sau khi lưu (giáo viên không đọc được buổi của giáo viên khác). Lỗi thì bỏ qua.
 export async function refreshRc(user, s) {
   if (!user) return false;
-  try {
-    const res = await fetch(API_BASE + "/api/sessions/recompute-rc", { method: "POST", headers: { authorization: `Bearer ${await user.getIdToken()}`, "content-type": "application/json" }, body: JSON.stringify({ sessionId: s.id }) });
-    if (!res.ok) return false; const j = await res.json(); s.rc = j.rc; s.rcNo = j.rcNo; s.rcSeq = j.rcSeq; return true;
-  } catch { return false; }
+  try { const j = await callApi(user, "/api/sessions/recompute-rc", { sessionId: s.id }); s.rc = j.rc; s.rcNo = j.rcNo; s.rcSeq = j.rcSeq; return true; } catch { return false; }
 }
 
 const badge = (st) => { const [l, c] = EVAL_STATUS[st] || [st || "—", "info"]; return h("span", { class: "badge " + c, "data-evstatus": st }, l); };

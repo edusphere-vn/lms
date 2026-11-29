@@ -9,6 +9,8 @@ export const dmy = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 
 export const dm = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : "");
 export const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const todayIso = () => iso(new Date());
+// Thứ Hai (0 giờ) của tuần chứa ngày d.
+export const mondayOf = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 export const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString("vi-VN")} đ`;
 export const norm = (x) => String(x ?? "").toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[̀-ͯ]/g, "");
 export const initials = (name) => { const p = String(name || "?").trim().split(/\s+/); return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase() || "?"; };
@@ -24,4 +26,6 @@ export function toast(msg) {
 export function downloadText(name, text, mime = "text/csv;charset=utf-8") {
   const a = h("a", { href: URL.createObjectURL(new Blob(["﻿" + text], { type: mime })), download: name }); document.body.append(a); a.click(); a.remove();
 }
+// Chép vào bộ nhớ tạm; trả về false nếu trình duyệt không cho phép.
+export async function copyText(text) { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
 export const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

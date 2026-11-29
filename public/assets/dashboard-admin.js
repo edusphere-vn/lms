@@ -1,12 +1,12 @@
 // Trang Tổng quan của admin theo file mẫu: 4 chỉ số, việc cần xử lý, đánh giá chờ duyệt (duyệt ngay tại đây), buổi học hôm nay.
-import { collection, getDocs, query, where, updateDoc, doc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, query, where, updateDoc, doc } from "./firebase.js";
 import { pendingMakeups } from "./rc-core.js";
-import { sessionStatus } from "./sessions-filter.js";
+import { sessionStatus, attendancePill } from "./sessions-filter.js";
 import { evalId, kindOf } from "./eval-core.js";
+import { rowsOf } from "./data.js";
 import { h, dmy, dm, iso, pill } from "./dom.js";
 import { requestOpen } from "./dossiers-admin.js";
 
-const STAT = { Present: ["Có mặt", "emerald"], Absent: ["Vắng", "amber"], Cancelled: ["Hủy", "rose"], mixed: ["Hỗn hợp", "indigo"], "": ["Chưa điểm danh", "slate"] };
 
 export async function renderDashboard(main, { db, alive = () => true, go = () => {}, setBadge = () => {} }) {
   const now = new Date(), today = iso(now), ym = today.slice(0, 7), first = `${ym}-01`, last = iso(new Date(now.getFullYear(), now.getMonth() + 1, 0));
@@ -16,8 +16,7 @@ export async function renderDashboard(main, { db, alive = () => true, go = () =>
     getDocs(query(collection(db, "sessions"), where("date", ">=", first), where("date", "<=", last))), safe(getDocs(query(collection(db, "sessions"), where("date", ">=", back60), where("date", "<=", today)))), safe(getDocs(collection(db, "evaluations")))]);
   if (!alive()) return;
   const teachers = Object.fromEntries(ts.docs.map((d) => [d.id, d.data().name || d.id])), students = Object.fromEntries(ss.docs.map((d) => [d.id, d.data().fullName || d.id]));
-  const sessions = ms.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const evals = evs.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const sessions = rowsOf(ms), evals = rowsOf(evs);
   let pending = evals.filter((e) => e.status === "Submitted");
   const activeT = ts.docs.filter((d) => (d.data().status || "Active") === "Active").length, activeS = ss.docs.filter((d) => (d.data().status || "Active") === "Active").length;
   const activeE = es.docs.filter((d) => (d.data().status || "Active") === "Active").length;
@@ -57,6 +56,6 @@ export async function renderDashboard(main, { db, alive = () => true, go = () =>
       h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "Đánh giá chờ duyệt (RC Evaluation)"), h("p", { class: "card-subtitle" }, "Giáo viên đã nộp: duyệt để học viên và agency xem")), evBadge), h("div", { class: "card-body" }, evBox))),
     h("div", { class: "card", style: "margin-top:20px" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, `Buổi học hôm nay (${todays.length})`), h("span", { class: "note" }, `${counted} buổi tính / ${sessions.length} buổi trong tháng`)),
       todays.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Giờ", "Giáo viên", "Học viên", "Trạng thái"].map((t) => h("th", {}, t)))),
-        h("tbody", {}, todays.map((s) => { const [l, c] = STAT[sessionStatus(s)] || STAT[""]; return h("tr", {}, h("td", {}, `${s.time || ""} (${s.minutes || 25}p)`), h("td", {}, teachers[s.teacherId] || s.teacherId || ""), h("td", {}, (s.scs || []).map((x) => students[x] || x).join(", ")), h("td", {}, pill(l, c))); })))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "Hôm nay không có buổi học nào."))));
+        h("tbody", {}, todays.map((s) => { const [l, c] = attendancePill(sessionStatus(s)); return h("tr", {}, h("td", {}, `${s.time || ""} (${s.minutes || 25}p)`), h("td", {}, teachers[s.teacherId] || s.teacherId || ""), h("td", {}, (s.scs || []).map((x) => students[x] || x).join(", ")), h("td", {}, pill(l, c))); })))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "Hôm nay không có buổi học nào."))));
   paintEvals();
 }

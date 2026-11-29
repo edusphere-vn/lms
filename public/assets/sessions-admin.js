@@ -1,18 +1,17 @@
 // Tab "Buổi học": admin xem buổi học và báo cáo, lọc theo giáo viên, học viên, ngày, trạng thái.
-import { collection, getDocs, query, where, updateDoc, doc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { normName } from "./grid-core.js";
-import { filterSessions, sessionStatus } from "./sessions-filter.js";
+import { filterSessions, sessionStatus, attendancePill } from "./sessions-filter.js";
 import { h, dmy, iso, toast, pill, endTime } from "./dom.js";
-import { auth } from "./firebase.js";
+import { auth, collection, getDocs, query, where, updateDoc, doc } from "./firebase.js";
+import { namesOf, rowsOf } from "./data.js";
 import { refreshRc, STATUSES } from "./dossier.js";
 import { requestOpen } from "./dossiers-admin.js";
 
-const STAT = { Present: "Có mặt", Absent: "Vắng", Cancelled: "Hủy", "": "Chưa điểm danh", mixed: "Hỗn hợp" };
 
 export async function renderSessions(main, { db, alive = () => true, go = () => {} }) {
   const [ts, ss] = await Promise.all([getDocs(collection(db, "teachers")), getDocs(collection(db, "students"))]);
   if (!alive()) return;
-  const teachers = ts.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), names = Object.fromEntries(ss.docs.map((d) => [d.id, d.data().fullName || d.id]));
+  const teachers = namesOf(ts), names = Object.fromEntries(ss.docs.map((d) => [d.id, d.data().fullName || d.id]));
   const today = new Date(), from0 = new Date(today); from0.setDate(from0.getDate() - ((today.getDay() + 6) % 7)); const to0 = new Date(from0); to0.setDate(to0.getDate() + 6);
   const inp = (id, type, v, extra = {}) => h("input", { id, type, value: v, class: "input-control", style: "width:auto", ...extra });
   const from = inp("seFrom", "date", iso(from0), { title: "Từ ngày" }), to = inp("seTo", "date", iso(to0), { title: "Đến ngày" }), stu = inp("seStudent", "search", "", { placeholder: "Tên hoặc mã học viên" });
@@ -28,7 +27,7 @@ export async function renderSessions(main, { db, alive = () => true, go = () => 
   let data = [];
   // điểm danh nhanh ngay trên bảng (buổi một học viên, chưa chốt lương); xong nhờ Worker tính lại số RC
   const statusCell = (s) => {
-    if ((s.scs || []).length !== 1 || s.locked) return STAT[sessionStatus(s)] || "";
+    if ((s.scs || []).length !== 1 || s.locked) return attendancePill(sessionStatus(s))[0];
     const sc = s.scs[0], sel = h("select", { class: "att-select", "data-att": s.id, style: "width:auto;padding:4px 8px" }, STATUSES.map(([v, l]) => h("option", { value: v, selected: v === (s.attendance?.[sc] || "") }, l.replace(/ \(.*\)$/, ""))));
     sel.onchange = async () => {
       sel.disabled = true;
@@ -56,7 +55,7 @@ export async function renderSessions(main, { db, alive = () => true, go = () => 
   load.onclick = async () => {
     if (!from.value || !to.value || from.value > to.value) { msg.className = "msg err"; msg.textContent = "Khoảng ngày không hợp lệ."; return; }
     msg.className = "msg"; msg.textContent = "Đang tải...";
-    try { const snap = await getDocs(query(collection(db, "sessions"), where("date", ">=", from.value), where("date", "<=", to.value))); if (!alive()) return; data = snap.docs.map((d) => ({ id: d.id, ...d.data() })); msg.textContent = ""; paint(); }
+    try { const snap = await getDocs(query(collection(db, "sessions"), where("date", ">=", from.value), where("date", "<=", to.value))); if (!alive()) return; data = rowsOf(snap); msg.textContent = ""; paint(); }
     catch (e) { msg.className = "msg err"; msg.textContent = "Không tải được: " + (e.code || e.message); }
   };
   for (const el of [tsel, ssel]) el.onchange = paint; stu.oninput = paint; for (const el of [from, to]) el.onchange = () => load.click();

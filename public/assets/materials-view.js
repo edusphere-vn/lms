@@ -1,5 +1,5 @@
 // Thư viện tài liệu dạng thẻ (giáo viên xem hết, học viên chỉ xem tài liệu admin cho phép): tìm kiếm và lọc theo loại.
-import { h, pill, safeUrl, norm } from "./dom.js";
+import { h, pill, safeUrl, norm, copyText } from "./dom.js";
 export const MATERIAL_TYPES = ["Giáo trình", "Slide", "Phiếu từ vựng", "Bài tập"];
 
 export function renderMaterials(el, materials) {
@@ -17,7 +17,7 @@ export function renderMaterials(el, materials) {
       m.note ? h("p", { class: "note", style: "line-height:1.55;margin:0" }, m.note) : null,
       h("div", { class: "material-meta" }, h("span", {}, "Trình độ: ", h("b", {}, m.level || "Mọi cấp độ")), m.updatedAt ? h("span", { class: "mono" }, `Cập nhật: ${new Date(m.updatedAt).toLocaleDateString("vi-VN")}`) : null),
       h("div", { class: "material-actions" }, h("a", { class: "btn btn-secondary btn-xs", href: m.url, target: "_blank", rel: "noopener noreferrer", style: "justify-content:center" }, "Mở tài liệu"),
-        h("button", { class: "btn btn-soft btn-xs", type: "button", onclick: async (e) => { try { await navigator.clipboard.writeText(m.url); e.currentTarget.textContent = "Đã chép link"; } catch { window.open(m.url, "_blank", "noopener"); } } }, "Sao chép link")))) : [h("div", { class: "card empty", style: "grid-column:1/-1" }, h("p", { class: "note", style: "margin:0" }, list.length ? "Không có tài liệu khớp bộ lọc." : "Chưa có tài liệu."))]));
+        h("button", { class: "btn btn-soft btn-xs", type: "button", onclick: async (e) => { const b = e.currentTarget; if (await copyText(m.url)) b.textContent = "Đã chép link"; else window.open(m.url, "_blank", "noopener"); } }, "Sao chép link")))) : [h("div", { class: "card empty", style: "grid-column:1/-1" }, h("p", { class: "note", style: "margin:0" }, list.length ? "Không có tài liệu khớp bộ lọc." : "Chưa có tài liệu."))]));
   };
   search.oninput = paint; sel.onchange = paint;
   el.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, sel), count), grid); paint();

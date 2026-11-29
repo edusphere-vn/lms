@@ -5,12 +5,18 @@ Firebase (Auth + Firestore, gói Spark), Cloudflare Pages/Worker, GitHub. Tên m
 
 ## Cấu trúc
 
-- `public/` giao diện web tĩnh (đăng nhập, khung ứng dụng). Triển khai bằng Cloudflare Pages, thư mục xuất bản là `public`, không cần build.
+- `public/` giao diện web tĩnh, không cần build. `index.html` đăng nhập, `admin.html` trang admin, `app.html` cổng giáo viên / học viên / agency.
+- `public/assets/` mã giao diện (ES module):
+  - `firebase.js` kết nối Firebase và là nơi duy nhất nạp Firebase SDK (đổi phiên bản SDK chỉ sửa ở đây).
+  - `data.js` hàm đọc dữ liệu và gọi Worker dùng chung (`docs`, `rowsOf`, `soft`, `writeInBatches`, `latestEnrollment`, `requireClaim`, `callApi`).
+  - `dom.js` dựng DOM và định dạng ngày, tiền; `appshell.js` khung thanh bên và thanh trên của mọi vai trò.
+  - `*-core.js` và `sessions-filter.js` logic thuần (không DOM, không Firebase), kiểm thử bằng `npm run test:core`.
+  - `admin.js` (khung admin), `admin-entities.js` (trang danh mục, tài khoản), `admin-system.js` (nhập dữ liệu, sao lưu) và các trang `*-admin.js`.
+  - `app.js` chọn cổng theo vai trò; `teacher.js`, `student.js`, `agency.js` là ba cổng.
 - `firestore.rules` luật bảo mật theo vai trò (admin, teacher, student, agency).
-- `tests/` kiểm thử luật bảo mật bằng Firestore emulator (`npm run test:rules`, cần Java).
-- `worker/` Cloudflare Worker (tạo tài khoản, reset mật khẩu; chỉ admin gọi được). Kiểm thử: `npm run test:worker`.
-- `scripts/bootstrap-admin.mjs` tạo tài khoản admin đầu tiên.
-- `public/admin.html` trang admin: quản lý giáo viên, học viên, agency, khóa học; tạo tài khoản và đặt lại mật khẩu (gọi Worker); nạp cấu hình mặc định. Kiểm thử trình duyệt: `npm run test:e2e`.
+- `worker/` Cloudflare Worker: `index.js` (định tuyến, quyền theo vai trò), `google.js` (xác thực, Firestore REST), `users.js` (tài khoản), `sessions.js` (tính lại RC, AI viết nháp nhận xét). `rc-core.js` là bản sao của `public/assets/rc-core.js`, kiểm thử bắt buộc hai file giống nhau.
+- `scripts/` tạo admin đầu tiên và Apps Script xuất báo cáo cũ, sao lưu.
+- `tests/` kiểm thử lõi, luật Firestore và trình duyệt (e2e).
 - `docs/DATA_MODEL.md` mô hình dữ liệu và quy tắc nghiệp vụ.
 
 ## Thiết lập lần đầu
@@ -37,9 +43,9 @@ Giai đoạn 0 (đang làm): khung repo, luật bảo mật, đăng nhập, nh�
 
 ## Kiểm thử
 
-- `npm run test:core`: lõi lưới lịch và nhập danh sách (không cần trình duyệt).
+- `npm run test:core`: logic thuần (lưới lịch, nhập dữ liệu, RC, lương, học phí, báo cáo), không cần trình duyệt.
 - `npm run test:rules`: luật Firestore trên emulator.
-- `npm run test:worker`: Worker tạo tài khoản.
+- `npm run test:worker`: Worker (tài khoản, tính lại RC, AI viết nháp).
 - `npm run test:e2e`: trình duyệt thật trên emulator (đặt `CHROMIUM_PATH` nếu Playwright không tìm thấy trình duyệt).
 
 File Excel thật của trung tâm không được đưa vào repo (repo công khai); các test dùng dữ liệu giả lập.

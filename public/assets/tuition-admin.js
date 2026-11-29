@@ -1,17 +1,17 @@
 // Quản lý → Học phí (admin): mỗi gói học một bản ghi gồm tổng học phí, các đợt đã đóng (số biên lai, ngày, số tiền) và hạn đóng.
 // Học viên xem học phí của mình, agency xem của học viên mình (kèm hoa hồng); giáo viên không xem được.
-import { collection, getDocs, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, doc, setDoc, deleteDoc } from "./firebase.js";
+import { rowsOf } from "./data.js";
 import { h, dmy, vnd, pill, toast, todayIso, downloadText, csvCell, norm } from "./dom.js";
-import { paidOf, debtOf, statusOf, isOverdue, STATUS_TEXT, totalsOf, validateTuition, lastPayment } from "./tuition-core.js";
+import { paidOf, debtOf, statusOf, isOverdue, STATUS_TEXT, STATUS_PILL, totalsOf, validateTuition, lastPayment } from "./tuition-core.js";
 
-export const STATUS_PILL = { paid: "emerald", partial: "amber", pending: "rose" };
 
 export async function renderTuition(main, { db, dlg, alive = () => true }) {
   const [tu, ss, es, ags] = await Promise.all([getDocs(collection(db, "tuition")), getDocs(collection(db, "students")), getDocs(collection(db, "enrollments")), getDocs(collection(db, "agencies"))]);
   if (!alive()) return;
   const students = Object.fromEntries(ss.docs.map((d) => [d.id, { sc: d.id, ...d.data() }])), agencies = Object.fromEntries(ags.docs.map((d) => [d.id, d.data().name || d.id]));
-  const enrolls = es.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.startDate || "").localeCompare(a.startDate || ""));
-  let rows = tu.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (students[a.sc]?.fullName || a.sc).localeCompare(students[b.sc]?.fullName || b.sc));
+  const enrolls = rowsOf(es).sort((a, b) => (b.startDate || "").localeCompare(a.startDate || ""));
+  let rows = rowsOf(tu).sort((a, b) => (students[a.sc]?.fullName || a.sc).localeCompare(students[b.sc]?.fullName || b.sc));
   const today = todayIso();
   const search = h("input", { type: "search", id: "tuSearch", class: "input-control", placeholder: "Tên hoặc mã học viên", style: "width:240px" });
   const st = h("select", { id: "tuStatus", style: "width:auto" }, [["", "Mọi trạng thái"], ["paid", STATUS_TEXT.paid], ["partial", STATUS_TEXT.partial], ["pending", STATUS_TEXT.pending], ["overdue", "Quá hạn"]].map(([v, l]) => h("option", { value: v }, l)));

@@ -1,5 +1,6 @@
 // Hộp thoại "RC & học bù": tính lại số RC cho mọi buổi, và tạo buổi học bù cho các buổi bị hủy.
-import { collection, getDocs, doc, writeBatch } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, doc, writeBatch } from "./firebase.js";
+import { namesOf, rowsOf, writeInBatches } from "./data.js";
 import { recomputeRc, pendingMakeups, makeupSession } from "./rc-core.js";
 
 export function openRcTools({ db, h, dlg }) {
@@ -16,13 +17,13 @@ export function openRcTools({ db, h, dlg }) {
     say("Đang tải buổi học..."); body.replaceChildren();
     try {
       const [ss, ts] = await Promise.all([getDocs(collection(db, "sessions")), getDocs(collection(db, "teachers"))]);
-      const sessions = ss.docs.map((d) => ({ id: d.id, ...d.data() })), teachers = ts.docs.map((d) => ({ id: d.id, name: d.data().name || d.id }));
+      const sessions = rowsOf(ss), teachers = namesOf(ts);
       const rc = recomputeRc(sessions), pend = pendingMakeups(sessions);
       const apply = h("button", { type: "button", class: "p", id: "rcApply", disabled: !rc.updates.length }, `Cập nhật số RC cho ${rc.updates.length} buổi`);
       apply.onclick = async () => {
         apply.disabled = true; say("Đang ghi...");
         try {
-          for (let i = 0; i < rc.updates.length; i += 400) { const b = writeBatch(db); for (const u of rc.updates.slice(i, i + 400)) b.update(doc(db, "sessions", u.id), u.data); await b.commit(); }
+          await writeInBatches(db, rc.updates, (b, u) => b.update(doc(db, "sessions", u.id), u.data));
           await load(); say(`Xong. Đã cập nhật ${rc.updates.length} buổi.`, "ok");
         } catch (e) { say("Không ghi được: " + (e.code || e.message), "err"); apply.disabled = false; }
       };

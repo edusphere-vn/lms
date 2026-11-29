@@ -1,6 +1,7 @@
 // Tab "Lịch giáo viên": lưới kiểu Google Sheet (chọn vùng, gõ để sửa, copy/paste TSV, kéo ô điền, hoàn tác).
 // Dữ liệu: schedule/{teacherId} = { teacherId, cells: { "<cột>_<HHMM>": {t, k?} }, updatedAt }. Lịch lặp hằng tuần.
-import { collection, getDocs, doc, setDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, doc, setDoc } from "./firebase.js";
+import { namesOf, rowsOf } from "./data.js";
 import * as G from "./grid-core.js";
 import { openScheduleImport } from "./schedule-import.js";
 import { openGenerate } from "./session-gen.js";
@@ -13,12 +14,12 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   cleanup?.();
   const [tSnap, sSnap, eSnap, schSnap] = await Promise.all(["teachers", "students", "enrollments", "schedule"].map((c) => getDocs(collection(db, c))));
   if (!alive()) return;
-  const teachers = tSnap.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })).sort((a, b) => a.name.localeCompare(b.name));
+  const teachers = namesOf(tSnap).sort((a, b) => a.name.localeCompare(b.name));
   if (!teachers.length) { main.append(h("div", { class: "wrap empty" }, "Chưa có giáo viên. Hãy thêm giáo viên trước ở tab Giáo viên.")); return; }
   const sched = {}; for (const t of teachers) sched[t.id] = {};
   for (const d of schSnap.docs) if (sched[d.id]) sched[d.id] = d.data().cells || {};
   // Mau o theo khoa hoc cua hoc vien (khop theo ten, bo dau): IELTS hong, con lai xanh.
-  const nameOf = new Map(sS(sSnap).map((s) => [s.id, s.fullName]));
+  const nameOf = new Map(rowsOf(sSnap).map((s) => [s.id, s.fullName]));
   const courseByName = new Map();
   for (const d of eSnap.docs) { const e = d.data(), n = nameOf.get(e.sc); if (n) courseByName.set(G.normName(n), e.courseId || ""); }
 
@@ -32,7 +33,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const tabs = h("div", { class: "gtabs" });
   const table = h("table", { class: "grid" });
   const wrapper = h("div", { class: "gridwrap", tabindex: "0", id: "gridwrap", "aria-label": "Lưới lịch" }, table);
-  const datalist = h("datalist", { id: "stuNames" }, [...new Set(sS(sSnap).map((s) => s.fullName).filter(Boolean))].sort().map((n) => h("option", { value: n })));
+  const datalist = h("datalist", { id: "stuNames" }, [...new Set(rowsOf(sSnap).map((s) => s.fullName).filter(Boolean))].sort().map((n) => h("option", { value: n })));
   const btn = (label, fn, id) => h("button", { class: "btn btn-secondary btn-xs", id, type: "button", onclick: () => { fn(); wrapper.focus(); } }, label);
   const toolbar = h("div", { class: "toolbar-row gtool", style: "padding:12px 16px;margin:0;border-bottom:1px solid var(--border-color);background:var(--bg-canvas)" },
     h("div", { class: "filter-group" }, btn("Hoàn tác", () => undoStep(), "gUndo"), btn("Làm lại", () => redoStep(), "gRedo"),
@@ -186,4 +187,3 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   };
   paint(); wrapper.focus();
 }
-function sS(snap) { return snap.docs.map((d) => ({ id: d.id, ...d.data() })); }

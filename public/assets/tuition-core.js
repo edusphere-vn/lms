@@ -8,6 +8,7 @@ export const debtOf = (r) => Math.max(0, n(r?.totalFee) - paidOf(r));
 export function statusOf(r) { const total = n(r?.totalFee), paid = paidOf(r); if (total > 0 && paid >= total) return "paid"; return paid > 0 ? "partial" : "pending"; }
 export const isOverdue = (r, today) => !!r?.dueDate && debtOf(r) > 0 && r.dueDate < today;
 export const STATUS_TEXT = { paid: "Đã hoàn thành", partial: "Đóng một phần", pending: "Chưa đóng" };
+export const STATUS_PILL = { paid: "emerald", partial: "amber", pending: "rose" };   // màu nhãn trạng thái học phí
 export const lastPayment = (r) => (r?.installments || []).map((i) => i.date || "").filter(Boolean).sort().pop() || "";
 export const rateOf = (agency) => { const p = Number(agency?.commissionRate); return Number.isFinite(p) && agency?.commissionRate !== "" && agency?.commissionRate != null && p >= 0 && p <= 100 ? p : DEFAULT_COMMISSION; };
 // estimated: tạm tính trên tổng gói; reconciled: đối soát trên số tiền đã thu

@@ -1,6 +1,7 @@
 // Hộp thoại "Nhập danh sách học viên từ file" (xlsx/csv, sheet kiểu SL-Going): đọc trong trình duyệt,
 // xem trước, đánh dấu "cần kiểm", rồi mới ghi vào Firestore (chạy bằng quyền admin, không cần khóa bí mật).
-import { collection, getDocs, doc, writeBatch, arrayUnion } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, doc, arrayUnion } from "./firebase.js";
+import { namesOf, writeInBatches } from "./data.js";
 import { parseStudentList, buildWrites } from "./import-core.js";
 
 const loadXlsx = () => window.XLSX ? Promise.resolve(window.XLSX) : new Promise((res, rej) => {
@@ -27,7 +28,7 @@ export function openImport({ db, h, dlg, reload }) {
       const X = await loadXlsx();
       wb = X.read(await file.files[0].arrayBuffer(), { type: "array" });
       const [t, a] = await Promise.all(["teachers", "agencies"].map((c) => getDocs(collection(db, c))));
-      existing = { teachers: t.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })), agencies: a.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })) };
+      existing = { teachers: namesOf(t), agencies: namesOf(a) };
       const names = wb.SheetNames, guess = names.find((n) => /sl|going|student|học|hoc/i.test(n)) || names[0];
       const pick = h("select", { id: "impSheet" }, names.map((n) => h("option", { value: n, selected: n === guess }, n)));
       pick.addEventListener("change", () => showSheet(pick.value));
@@ -76,7 +77,7 @@ export function openImport({ db, h, dlg, reload }) {
       try {
         const plan = update(), now = Date.now();
         const ops = plan.writes.map((w) => ({ ref: doc(db, w.path), data: { ...w.data, ...(w.path.startsWith("enrollments/") || w.path.startsWith("students/") ? { importedAt: now } : {}), ...(w.union?.teacherIds?.length ? { teacherIds: arrayUnion(...w.union.teacherIds) } : {}) } }));
-        for (let i = 0; i < ops.length; i += 400) { const b = writeBatch(db); for (const o of ops.slice(i, i + 400)) b.set(o.ref, o.data, { merge: true }); await b.commit(); }
+        await writeInBatches(db, ops, (b, o) => b.set(o.ref, o.data, { merge: true }));
         say(`Xong. Đã ghi ${plan.enrollments} gói, ${plan.students} học viên${plan.newTeachers ? `, ${plan.newTeachers} giáo viên mới` : ""}. Nhập lại cùng file sẽ không tạo bản trùng.`, "ok");
         await reload();
       } catch (e) { say("Không ghi được: " + (e.code || e.message), "err"); go.disabled = false; }

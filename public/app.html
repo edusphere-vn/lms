@@ -11,23 +11,6 @@
 <body>
   <div id="app"><p class="note" style="padding:24px">Đang tải...</p></div>
   <dialog id="dlg"></dialog>
-  <script type="module">
-    import { auth, db } from "./assets/firebase.js";
-    import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-    import { doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-    import { startTeacher } from "./assets/teacher.js";
-    import { startStudent } from "./assets/student.js";
-    import { startAgency } from "./assets/agency.js";
-    const root = document.getElementById("app"), onSignOut = () => signOut(auth);
-    const fail = (text) => { root.replaceChildren(Object.assign(document.createElement("p"), { className: "msg err", textContent: text, style: "margin:24px" }), Object.assign(document.createElement("button"), { className: "btn btn-secondary", id: "out", textContent: "Đăng xuất", onclick: onSignOut })); };
-    onAuthStateChanged(auth, async (u) => {
-      if (!u) { location.href = "index.html"; return; }
-      const p = (await getDoc(doc(db, "users", u.uid))).data();
-      if (p?.role === "admin") { location.replace("admin.html"); return; }
-      if (p?.role === "teacher" && p.teacherId) { try { await startTeacher({ db, profile: p, root, user: u, onSignOut }); } catch (e) { fail("Không tải được lịch: " + e.message); } }
-      else if (p?.role === "student" || p?.role === "agency") { try { await (p.role === "student" ? startStudent : startAgency)({ db, user: u, profile: p, root, onSignOut }); } catch (e) { fail("Không tải được báo cáo: " + (e.code || e.message)); } }
-      else fail(`Giao diện cho vai trò ${p?.role || "này"} đang được xây dựng.`);
-    });
-  </script>
+  <script type="module" src="assets/app.js"></script>
 </body>
 </html>

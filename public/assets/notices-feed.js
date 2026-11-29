@@ -1,12 +1,13 @@
 // Thông báo cho một vai trò, có trạng thái đã đọc / chưa đọc lưu theo từng tài khoản (noticeReads/{uid}).
 // Dùng chung cho giáo viên, học viên, agency (admin tạo thông báo ở Quản lý → Thông báo).
-import { collection, getDocs, getDoc, setDoc, doc, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, getDoc, setDoc, doc, query, where } from "./firebase.js";
+import { rowsOf } from "./data.js";
 import { h, pill } from "./dom.js";
 
 export async function loadNotices(db, uid, role) {
   const [snap, rd] = await Promise.all([getDocs(query(collection(db, "notices"), where("active", "==", true), where("target", "in", ["all", role]))), getDoc(doc(db, "noticeReads", uid)).catch(() => null)]);
   const read = rd?.data?.()?.read || {};
-  return { list: snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), read };
+  return { list: rowsOf(snap).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), read };
 }
 export const unreadOf = ({ list, read }) => list.filter((n) => !read[n.id]).length;
 

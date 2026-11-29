@@ -1,9 +1,8 @@
 // Hộp thoại "Tạo buổi học từ lịch": biến lưới lịch tuần lặp lại thành các buổi có ngày cụ thể để giáo viên điểm danh và nhập báo cáo.
-import { collection, getDocs, doc, writeBatch, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, doc, query, where } from "./firebase.js";
+import { rowsOf, writeInBatches } from "./data.js";
 import { generateSessions } from "./session-gen-core.js";
-
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const mondayOf = (d) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+import { iso, mondayOf } from "./dom.js";
 
 export function openGenerate({ db, h, dlg }) {
   const mon = mondayOf(new Date()), sun = new Date(mon); sun.setDate(sun.getDate() + 6);
@@ -24,7 +23,7 @@ export function openGenerate({ db, h, dlg }) {
     try {
       const [st, sc, tc, ex] = await Promise.all([getDocs(collection(db, "students")), getDocs(collection(db, "schedule")), getDocs(collection(db, "teachers")),
         getDocs(query(collection(db, "sessions"), where("date", ">=", from.value), where("date", "<=", to.value)))]);
-      const students = st.docs.map((d) => ({ sc: d.id, ...d.data() })), names = Object.fromEntries(tc.docs.map((d) => [d.id, d.data().name || d.id]));
+      const students = rowsOf(st, "sc"), names = Object.fromEntries(tc.docs.map((d) => [d.id, d.data().name || d.id]));
       const schedules = Object.fromEntries(sc.docs.map((d) => [d.id, d.data().cells || {}]));
       const plan = generateSessions({ schedules, students, from: from.value, to: to.value, existing: new Set(ex.docs.map((d) => d.id)) });
       const go = h("button", { type: "button", class: "p", id: "genGo", disabled: !plan.sessions.length }, `Tạo ${plan.sessions.length} buổi học`);
@@ -38,7 +37,7 @@ export function openGenerate({ db, h, dlg }) {
         go.disabled = true; say("Đang ghi...");
         try {
           const now = Date.now();
-          for (let i = 0; i < plan.sessions.length; i += 400) { const b = writeBatch(db); for (const s of plan.sessions.slice(i, i + 400)) b.set(doc(db, "sessions", s.id), { ...s.data, createdAt: now }); await b.commit(); }
+          await writeInBatches(db, plan.sessions, (b, s) => b.set(doc(db, "sessions", s.id), { ...s.data, createdAt: now }));
           say(`Xong. Đã tạo ${plan.sessions.length} buổi học.`, "ok");
         } catch (e) { say("Không ghi được: " + (e.code || e.message), "err"); go.disabled = false; }
       };

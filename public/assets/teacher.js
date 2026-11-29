@@ -1,47 +1,42 @@
 // Cổng giáo viên theo file mẫu: Tổng quan, Lịch dạy (lưới chỉ xem), Báo cáo tuần, Lương, Tài liệu, Thông báo; hồ sơ lớp mở thành một trang riêng.
-import { collection, getDocs, getDoc, doc, query, where, updateDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-import { DAYS, normName, splitNames, slotsForName } from "./grid-core.js";
+import { normName, splitNames, slotsForName } from "./grid-core.js";
 import { mountAppShell, todayChip } from "./appshell.js";
 import { renderGridView } from "./grid-view.js";
 import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderMaterials } from "./materials-view.js";
 import { computePayroll, monthRange, ratesFor } from "./payroll-core.js";
-import { sessionStatus } from "./sessions-filter.js";
+import { sessionStatus, attendancePill } from "./sessions-filter.js";
 import { isCounted } from "./rc-core.js";
 import { mountDossier, STATUSES, rcOf, refreshRc } from "./dossier.js";
-import { API_BASE } from "./firebase.js";
-import { h, dm, dmy, iso, endTime, vnd, pill, toast, downloadText, csvCell, safeUrl, initials } from "./dom.js";
+import { collection, getDocs, getDoc, doc, query, where, updateDoc } from "./firebase.js";
+import { docs, rowsOf, soft, latestEnrollment, requireClaim, callApi } from "./data.js";
+import { h, dm, dmy, iso, mondayOf, endTime, vnd, pill, toast, downloadText, csvCell, safeUrl, initials } from "./dom.js";
 
-const mondayOf = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-const docs = async (q) => (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
-const STAT_PILL = { Present: ["Có mặt", "emerald"], Absent: ["Vắng", "amber"], Cancelled: ["Hủy", "rose"], mixed: ["Hỗn hợp", "indigo"], "": ["Chưa điểm danh", "slate"] };
 const DSHORT = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 const dayShort = (d) => (d === 6 ? "CN" : "T" + (d + 2));
 
 export async function startTeacher({ db, profile, root, user, onSignOut }) {
   // Mã giáo viên lấy từ quyền (claim) trong token, vì luật Firestore cũng đọc từ đó
-  const claims = user ? (await user.getIdTokenResult()).claims : {}, tid = claims.teacherId || profile.teacherId;
-  if (user && (claims.role !== "teacher" || !claims.teacherId)) throw new Error("Tài khoản chưa có quyền giáo viên (thiếu claim). Nhờ admin bấm Đặt lại mật khẩu hoặc tạo lại tài khoản.");
-  if (claims.teacherId && profile.teacherId && claims.teacherId !== profile.teacherId) throw new Error(`Mã giáo viên của tài khoản không khớp (${claims.teacherId} và ${profile.teacherId}). Nhờ admin tạo lại tài khoản.`);
+  const claims = await requireClaim(user, "teacher", "teacherId"), tid = claims.teacherId;
+  if (profile.teacherId && claims.teacherId !== profile.teacherId) throw new Error(`Mã giáo viên của tài khoản không khớp (${claims.teacherId} và ${profile.teacherId}). Nhờ admin tạo lại tài khoản.`);
   root.replaceChildren(h("p", { class: "note", style: "padding:24px" }, "Đang tải lịch..."));
   const step = (name, p) => p.catch((e) => { throw Object.assign(new Error(`${name}: ${e.code || e.message} (mã giáo viên ${tid})`), { code: e.code }); });
-  const soft = (p, d) => p.catch(() => d);
   const [sSnap, eSnap] = await Promise.all([step("học viên", getDocs(query(collection(db, "students"), where("teacherIds", "array-contains", tid)))), step("buổi học", getDocs(query(collection(db, "sessions"), where("teacherId", "==", tid))))]);
   // phần phụ (không bắt buộc, lỗi thì bỏ qua): lịch cố định, đơn giá, tài liệu, gói học, đánh giá, phụ cấp, thông báo
-  const uid = user?.uid || "", [schedDoc, teacherDoc, cfgSnap, matSnap, enrolls, evals, allowances, notices] = await Promise.all([soft(getDoc(doc(db, "schedule", tid)), null), soft(getDoc(doc(db, "teachers", tid)), null), soft(getDocs(collection(db, "config")), { docs: [] }),
+  const [schedDoc, teacherDoc, cfgSnap, matSnap, enrolls, evals, allowances, notices] = await Promise.all([soft(getDoc(doc(db, "schedule", tid)), null), soft(getDoc(doc(db, "teachers", tid)), null), soft(getDocs(collection(db, "config")), { docs: [] }),
     soft(getDocs(collection(db, "materials")), { docs: [] }), soft(docs(query(collection(db, "enrollments"), where("teacherId", "==", tid))), []), soft(docs(query(collection(db, "evaluations"), where("teacherId", "==", tid))), []),
-    soft(docs(query(collection(db, "allowances"), where("teacherId", "==", tid))), []), uid ? soft(loadNotices(db, uid, "teacher"), { list: [], read: {} }) : { list: [], read: {} }]);
+    soft(docs(query(collection(db, "allowances"), where("teacherId", "==", tid))), []), soft(loadNotices(db, user.uid, "teacher"), { list: [], read: {} })]);
   const cells = schedDoc?.data?.()?.cells || {}, config = Object.fromEntries(cfgSnap.docs.map((d) => [d.id, d.data()])), me = { id: tid, name: teacherDoc?.data?.()?.name || profile.displayName || tid, ...(teacherDoc?.data?.() || {}) };
-  const materials = matSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const materials = rowsOf(matSnap);
   const students = Object.fromEntries(sSnap.docs.map((d) => [d.id, d.data()]));
-  const sessions = eSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const courseOf = {}; for (const e of [...enrolls].sort((a, b) => (a.startDate || "").localeCompare(b.startDate || ""))) courseOf[e.sc] = e;   // gói mới nhất thắng
+  const sessions = rowsOf(eSnap);
+  const courseOf = latestEnrollment(enrolls);
   const ctx = { db, user, role: "teacher", teacherId: tid, teachers: { [tid]: me.name }, students, sessions, courseOf, evaluations: evals, me, onChange: () => { refreshBadges(); } };
   const nameOf = (sc) => students[sc]?.fullName || sc, today = iso(new Date());
   const allowanceOf = (ym) => allowances.find((a) => a.ym === ym)?.amount || 0;
   const byMonth = (ym) => { const { from, to } = monthRange(ym); return sessions.filter((x) => x.date >= from && x.date <= to); };
   const sum = (ym) => computePayroll({ sessions: byMonth(ym), teachers: [me], config })[0] || { total: 0, present: 0, absent: 0, cancelled: 0, unreported: 0, lines: [] };
-  const statPill = (s) => { const [l, c] = STAT_PILL[sessionStatus(s)] || STAT_PILL[""]; return pill(l, c); };
+  const statPill = (s) => { return pill(...attendancePill(sessionStatus(s))); };
   let shell = null, prof = { scs: [], focus: null, back: "dashboard", tab: null };
   const openProfile = (scs, focus, back = shell.current || "dashboard") => { prof = { scs, focus, back }; shell.show("profile"); };
 
@@ -137,7 +132,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       const card = (x) => { const sc = x.scs[0], r = rcOf(x, sc);
         return h("button", { type: "button", class: "slot-card" + (x.makeupOf ? " makeup" : ""), "data-slot": x.id, title: x.scs.map(nameOf).join(", "), onclick: () => openProfile(x.scs, x.id) },
           h("div", { class: "sc-name" }, x.scs.map(nameOf).join(", ")), h("div", { class: "sc-sub" }, [courseOf[sc]?.courseId, `${x.minutes || 25} phút`].filter(Boolean).join(" · ")),
-          h("div", { class: "sc-rc" }, x.makeupOf ? "Học bù" : r ? `RC #${r.no} · ${r.seq}/10` : (STAT_PILL[sessionStatus(x)] || STAT_PILL[""])[0])); };
+          h("div", { class: "sc-rc" }, x.makeupOf ? "Học bù" : r ? `RC #${r.no} · ${r.seq}/10` : attendancePill(sessionStatus(x))[0])); };
       body.replaceChildren(h("div", { class: "card" }, h("div", { class: "grid-caption" }, h("span", {}, h("b", { style: "color:var(--text-primary)" }, "Lưới lịch dạy · Chế độ chỉ xem · Đồng bộ từ Admin"), " — Bấm vào tên học viên để mở Hồ sơ lớp."), h("span", { class: "mono" }, "Read-only Grid")),
         inWeek.length ? h("div", { class: "week-grid-wrap" }, h("table", { class: "week-grid", id: "weekGrid" },
           h("thead", {}, h("tr", {}, h("th", { style: "width:92px" }, "Khung giờ"), days.map((d, i) => h("th", { class: d === today ? "today" : "" }, `${DSHORT[i]} `, h("span", { class: "mono" }, `(${dm(d)})`))))),
@@ -172,8 +167,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
           h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, single ? h("button", { class: "btn btn-soft", type: "button", "data-ai-draft": s.id, title: "AI viết nháp nhận xét, bạn đọc và sửa trước khi lưu", onclick: async (e) => {
             const b = e.currentTarget; b.disabled = true; msg.className = "note"; msg.textContent = "AI đang viết nháp...";
             try {
-              const tok = await user.getIdToken(), r = await fetch(`${API_BASE}/api/reports/draft-comment`, { method: "POST", headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" }, body: JSON.stringify({ sessionId: s.id }) });
-              const out = await r.json(); if (!r.ok) throw new Error(out.error || "lỗi");
+              const out = await callApi(user, "/api/reports/draft-comment", { sessionId: s.id });
               const box = el2.querySelector("[data-f=feedback]"); box.value = out.draft; msg.className = "note"; msg.textContent = "Đây là nháp của AI. Hãy đọc, sửa rồi bấm Lưu.";
             } catch (err) { msg.className = "msg err"; msg.textContent = "Không lấy được nháp: " + err.message; }
             b.disabled = false; } }, "✨ Nháp AI") : null,
@@ -210,7 +204,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
         h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, `Bảng kê buổi dạy tháng ${ym.slice(5)}/${ym.slice(0, 4)}`), h("p", { class: "card-subtitle", id: "payHint" }, "Buổi chưa điểm danh sẽ được tính ngay sau khi bạn điểm danh. Số chính thức do admin chốt cuối kỳ (từ ngày 1 đến cuối tháng).")), h("span", { class: "mono", style: "font-weight:700;color:var(--accent-primary)" }, vnd(p.total + allow))),
           p.lines.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Ngày", "Giờ", "Học viên", "Khóa học", "Phút", "Trạng thái", "Lương"].map((t, i) => h("th", { style: i === 6 ? "text-align:right" : "" }, t)))),
             h("tbody", {}, p.lines.map((l) => h("tr", { "data-id": l.id }, h("td", {}, dmy(l.date)), h("td", {}, l.time), h("td", {}, l.scs.map(nameOf).join(", ")), h("td", {}, l.scs.map((sc) => courseOf[sc]?.courseId).filter(Boolean).join(", ")), h("td", {}, l.minutes),
-              h("td", {}, pill((STAT_PILL[l.status] || STAT_PILL[""])[0], (STAT_PILL[l.status] || STAT_PILL[""])[1]), l.locked ? [" ", h("span", { class: "tag" }, "Đã chốt")] : null), h("td", { style: "text-align:right" }, l.amount.toLocaleString("vi-VN"))))),
+              h("td", {}, pill(...attendancePill(l.status)), l.locked ? [" ", h("span", { class: "tag" }, "Đã chốt")] : null), h("td", { style: "text-align:right" }, l.amount.toLocaleString("vi-VN"))))),
             h("tfoot", {}, allow ? h("tr", {}, h("td", { colspan: "6" }, "Phụ cấp"), h("td", { style: "text-align:right" }, allow.toLocaleString("vi-VN"))) : null, h("tr", {}, h("td", { colspan: "6" }, h("strong", {}, "Tổng")), h("td", { style: "text-align:right" }, h("strong", {}, (p.total + allow).toLocaleString("vi-VN"))))))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "Tháng này chưa có buổi học nào."))));
     }
     const csv = () => downloadText(`luong-${cur.ym}.csv`, [["Ngày", "Giờ", "Học viên", "Phút", "Trạng thái", "Lương"].map(csvCell).join(",")].concat(cur.p.lines.map((l) => [l.date, l.time, l.scs.map(nameOf).join("+"), l.minutes, l.status || "Chưa điểm danh", l.amount].map(csvCell).join(",")), [["", "", "", "", "Phụ cấp", cur.allow], ["", "", "", "", "Tổng", cur.p.total + cur.allow]].map((r) => r.map(csvCell).join(","))).join("\n"));
@@ -236,7 +230,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       { key: "payroll", label: "Tính lương", title: "Tính lương & Bảng kê buổi dạy", icon: "dollar", refresh: true, render: (el) => payrollPage(el) } ] },
     { label: "Tài nguyên & Tin tức", items: [
       { key: "materials", label: "Tài liệu", title: "Thư viện tài liệu giảng dạy", icon: "book", render: (el) => renderMaterials(el, materials) },
-      { key: "notices", label: "Thông báo", title: "Thông báo & Nhắc việc", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid, role: "teacher", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
+      { key: "notices", label: "Thông báo", title: "Thông báo & Nhắc việc", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "teacher", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });
   refreshBadges(); shell.setBadge("notices", unreadOf(notices));
   return shell;

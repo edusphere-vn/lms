@@ -1,5 +1,5 @@
-// E2E tren trinh duyet: dang nhap, doi mat khau, trang admin. Chay: npm run test:e2e (can Java + Chromium cho Playwright).
-// Bundle Firebase SDK duoc dung thay cho CDN gstatic (route trong Playwright) de chay offline.
+// E2E trên trình duyệt: đăng nhập, đổi mật khẩu, trang admin và các cổng. Chạy: npm run test:e2e (cần Java + Chromium cho Playwright).
+// Bundle Firebase SDK được dùng thay cho CDN gstatic (route trong Playwright) để chạy offline.
 import http from "http"; import fs from "fs"; import path from "path";
 import { chromium } from "playwright"; import { createRequire } from "module"; import os from "os";
 const XLSX = createRequire(import.meta.url)("xlsx");
@@ -17,9 +17,11 @@ const user = await getAuth().createUser({ email: "peter@lms.edusphere.vn", passw
 await getAuth().setCustomUserClaims(user.uid, { role: "admin" });
 await getFirestore().doc(`users/${user.uid}`).set({ username: "peter", displayName: "Peter", role: "admin", mustChangePassword: true });
 
+// Firebase SDK từ CDN gstatic được thay bằng bundle cục bộ để chạy offline (áp cho trang hoặc cả context).
+const routeFirebase = (target) => target.route(/gstatic\.com\/firebasejs\/[\d.]+\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}); const page = await browser.newPage();
 const errors = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-await page.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
+await routeFirebase(page);
 let apiBody = null;
 await page.route("https://edusphere-lms-api.eduspherevn.workers.dev/**", async (r) => { apiBody = { url: r.request().url(), auth: r.request().headers().authorization, body: JSON.parse(r.request().postData()) }; await r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ uid: "x", username: "alden" }) }); });
 page.setDefaultTimeout(8000);
@@ -263,7 +265,7 @@ await getAuth().setCustomUserClaims(tUser.uid, { role: "teacher", teacherId: "T2
 await fdb.doc(`users/${tUser.uid}`).set({ username: "t2", displayName: "Miles", role: "teacher", teacherId: "T2", mustChangePassword: false });
 const ymNow = new Date().toISOString().slice(0, 7); await fdb.doc(`allowances/T2_${ymNow}`).set({ teacherId: "T2", ym: ymNow, amount: 50000 });
 const ctx2 = await browser.newContext(); const tp = await ctx2.newPage(); const terrors = []; tp.on("pageerror", (e) => terrors.push(e.message));
-await ctx2.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
+await routeFirebase(ctx2);
 await tp.goto("http://localhost:5173/index.html"); await tp.fill("#username", "t2"); await tp.fill("#password", "gv-mat-khau-1"); await tp.click("#loginForm button");
 await tp.waitForURL("**/app.html**"); await tp.goto("http://localhost:5173/app.html?week=2026-11-23"); await tp.waitForSelector(".srow", { timeout: 8000 }).catch(async () => { console.log("TEACHER FAIL:", await tp.textContent("main"), terrors.join(" | ")); process.exit(2); });
 ok((await tp.textContent("#weekLabel")).startsWith("23/11") && (await tp.textContent(".srow")).includes("Pham Thanh Thuy B") && (await tp.textContent(".srow")).includes("08:00-08:50"), "giao vien thay buoi cua minh: " + await tp.textContent("main"));
@@ -350,7 +352,7 @@ const sUser = await getAuth().createUser({ email: "es112@lms.edusphere.vn", pass
 await getAuth().setCustomUserClaims(sUser.uid, { role: "student", sc: "ES112" });
 await fdb.doc(`users/${sUser.uid}`).set({ username: "es112", displayName: "Hoc Vien", role: "student", sc: "ES112", mustChangePassword: false });
 const ctx3 = await browser.newContext(); const sp = await ctx3.newPage(); const serrors = []; sp.on("pageerror", (e) => serrors.push(e.message));
-await ctx3.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
+await routeFirebase(ctx3);
 await sp.goto("http://localhost:5173/index.html"); await sp.fill("#username", "es112"); await sp.fill("#password", "hv-mat-khau-1"); await sp.click("#loginForm button");
 const stuAgency = (await fdb.doc("students/ES112").get()).data().agencyId;
 const enr0 = (await fdb.collection("enrollments").where("sc", "==", "ES112").get()).docs[0].id;
@@ -397,7 +399,7 @@ const aUser = await getAuth().createUser({ email: "agtest@lms.edusphere.vn", pas
 await getAuth().setCustomUserClaims(aUser.uid, { role: "agency", agencyId: stuAgency });
 await fdb.doc(`users/${aUser.uid}`).set({ username: "agtest", displayName: "Agency Test", role: "agency", agencyId: stuAgency, mustChangePassword: false });
 const ctx4 = await browser.newContext(); const ap = await ctx4.newPage(); const aerrors = []; ap.on("pageerror", (e) => aerrors.push(e.message));
-await ctx4.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
+await routeFirebase(ctx4);
 await ap.goto("http://localhost:5173/index.html"); await ap.fill("#username", "agtest"); await ap.fill("#password", "ag-mat-khau-1"); await ap.click("#loginForm button");
 await ap.waitForURL("**/app.html**"); await ap.waitForSelector("#agencyStudentCards .agency-stu-card", { timeout: 8000 }).catch(async () => { console.log("AGENCY FAIL:", await ap.textContent("body"), aerrors.join(" | ")); process.exit(2); });
 ok((await ap.textContent("#agencyHero")).includes("20%") && (await ap.locator("#agencyStudentCards [data-sc=ES112]").count()) === 1, "agency thay the hoc vien va ty le hoa hong 20% cua minh"); await shot(ap, "agency-students");
@@ -447,7 +449,7 @@ await page.click("dialog button.s:has-text('Đóng')");
 ok(errors.filter((e) => !/emulator|Failed to load resource/i.test(e)).length === 0, "khong co loi JS: " + errors.join(" | "));
 if (process.env.TOUR) {   // chup toan trang moi muc menu cua 4 vai tro (de so voi file mau)
   try { await page.click("dialog button.s:has-text('Đóng')", { timeout: 500 }); } catch {}
-  const login = async (u, pw, url) => { const c = await browser.newContext(); await c.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` })); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", u); await p.fill("#password", pw); await p.click("#loginForm button"); await p.waitForURL("**/app.html**"); if (url) await p.goto(url); await p.waitForSelector("nav [data-nav]"); await p.waitForTimeout(1500); return p; };
+  const login = async (u, pw, url) => { const c = await browser.newContext(); await routeFirebase(c); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", u); await p.fill("#password", pw); await p.click("#loginForm button"); await p.waitForURL("**/app.html**"); if (url) await p.goto(url); await p.waitForSelector("nav [data-nav]"); await p.waitForTimeout(1500); return p; };
   const roles = [["admin", page], ["teacher", await login("t2", "gv-mat-khau-1", "http://localhost:5173/app.html?week=2026-11-23")], ["student", await login("es112", "hv-mat-khau-1")], ["agency", await login("agtest", "ag-mat-khau-1")]];
   for (const [tag, pg] of roles) for (const w of [1280, 390]) {
     const H = w < 600 ? 800 : 1500;

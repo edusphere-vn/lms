@@ -1,5 +1,6 @@
 // Hộp thoại "Nhập lịch từ file Excel" (sheet ClassSKD): đọc cả màu ô để nhận ô "Không rảnh" (đỏ sẫm) và "Giữ chỗ" (vàng).
-import { collection, getDocs, doc, writeBatch } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, doc } from "./firebase.js";
+import { namesOf, writeInBatches } from "./data.js";
 import { parseClassSkd, buildScheduleWrites } from "./schedule-import-core.js";
 import { matchTeacher } from "./import-core.js";
 
@@ -24,7 +25,7 @@ export function openScheduleImport({ db, h, dlg, reload }) {
       const X = await loadXlsx();
       wb = X.read(await file.files[0].arrayBuffer(), { type: "array", cellStyles: true });
       const [t, s] = await Promise.all(["teachers", "schedule"].map((c) => getDocs(collection(db, c))));
-      teachers = t.docs.map((d) => ({ id: d.id, name: d.data().name || d.id }));
+      teachers = namesOf(t);
       current = Object.fromEntries(s.docs.map((d) => [d.id, d.data().cells || {}]));
       const guess = wb.SheetNames.find((n) => /skd|sched|lich|lịch/i.test(n)) || wb.SheetNames[0];
       const pick = h("select", { id: "skdSheet" }, wb.SheetNames.map((n) => h("option", { value: n, selected: n === guess }, n)));
@@ -58,7 +59,7 @@ export function openScheduleImport({ db, h, dlg, reload }) {
       go.disabled = true; say("Đang ghi...");
       try {
         const plan = update(), ops = plan.writes.map((w) => ({ ref: doc(db, w.path), data: w.path.startsWith("schedule/") ? { ...w.data, updatedAt: Date.now() } : w.data }));
-        for (let i = 0; i < ops.length; i += 400) { const b = writeBatch(db); for (const o of ops.slice(i, i + 400)) b.set(o.ref, o.data, { merge: !o.ref.path.startsWith("schedule/") }); await b.commit(); }
+        await writeInBatches(db, ops, (b, o) => b.set(o.ref, o.data, { merge: !o.ref.path.startsWith("schedule/") }));
         say(`Xong. Đã ghi lịch của ${parsed.blocks.length} giáo viên${plan.newTeachers ? `, tạo ${plan.newTeachers} giáo viên mới` : ""}.`, "ok");
         await reload();
       } catch (e) { say("Không ghi được: " + (e.code || e.message), "err"); go.disabled = false; }

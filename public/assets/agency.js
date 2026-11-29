@@ -1,28 +1,24 @@
 // Cổng agency theo file mẫu: Học viên (thẻ chọn nhanh + báo cáo chỉ đọc), Tài chính (học phí, công nợ, hoa hồng), Thông báo.
-import { collection, getDocs, getDoc, doc, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDoc, doc, query, where } from "./firebase.js";
+import { docs, soft, latestEnrollment, requireClaim } from "./data.js";
 import { mountAppShell, todayChip } from "./appshell.js";
 import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderReportPanel } from "./report-view.js";
 import { buildReport } from "./report-core.js";
-import { paidOf, debtOf, statusOf, isOverdue, rateOf, commissionOf, totalsOf, STATUS_TEXT, lastPayment } from "./tuition-core.js";
+import { paidOf, debtOf, statusOf, isOverdue, rateOf, commissionOf, totalsOf, STATUS_TEXT, STATUS_PILL, lastPayment } from "./tuition-core.js";
 import { h, dmy, vnd, pill, todayIso, initials, downloadText, csvCell, norm } from "./dom.js";
 
-const docs = async (q) => (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
-const STATUS_PILL = { paid: "emerald", partial: "amber", pending: "rose" };
 
 export async function startAgency({ db, user, profile, root, onSignOut }) {
-  const claims = (await user.getIdTokenResult()).claims, agencyId = claims.agencyId || profile.agencyId;
-  if (claims.role !== "agency" || !claims.agencyId) throw new Error("Tài khoản chưa có quyền agency (thiếu claim). Nhờ admin bấm Đặt lại mật khẩu.");
+  const { agencyId } = await requireClaim(user, "agency", "agencyId");
   root.replaceChildren(h("p", { class: "note", style: "padding:24px" }, "Đang tải..."));
-  const soft = (p, d) => p.catch(() => d);
   const [students, sessions, evaluations, enrollments, tuition, agDoc, notices] = await Promise.all([
     docs(query(collection(db, "students"), where("agencyId", "==", agencyId))), docs(query(collection(db, "sessions"), where("agencyIds", "array-contains", agencyId))),
     docs(query(collection(db, "evaluations"), where("agencyId", "==", agencyId), where("status", "==", "Approved"))), docs(query(collection(db, "enrollments"), where("agencyId", "==", agencyId))),
     soft(docs(query(collection(db, "tuition"), where("agencyId", "==", agencyId))), []), soft(getDoc(doc(db, "agencies", agencyId)), null), soft(loadNotices(db, user.uid, "agency"), { list: [], read: {} })]);
   const ag = agDoc?.data?.() || {}, agName = ag.name || profile.displayName || agencyId, rate = rateOf(ag), today = todayIso();
   students.sort((a, b) => (a.fullName || a.id).localeCompare(b.fullName || b.id));
-  const byId = Object.fromEntries(students.map((s) => [s.id, s])), courseOf = {};
-  for (const e of [...enrollments].sort((a, b) => (a.startDate || "").localeCompare(b.startDate || ""))) courseOf[e.sc] = e;
+  const byId = Object.fromEntries(students.map((s) => [s.id, s])), courseOf = latestEnrollment(enrollments);
   const teachers = Object.assign({}, ...students.map((s) => s.teacherNames || {}));
   const ctx = { db, user, role: "agency", students: byId, sessions, courseOf, evaluations, teachers };
   const dlg = document.getElementById("dlg");

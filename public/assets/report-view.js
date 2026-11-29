@@ -4,9 +4,9 @@ import { buildReport } from "./report-core.js";
 import { mountDossier, rcOf } from "./dossier.js";
 import { evaluationView } from "./eval-view.js";
 import { evalSpec } from "./eval-core.js";
-import { h, dm, dmy, pill } from "./dom.js";
+import { attendancePill } from "./sessions-filter.js";
+import { h, dmy, pill } from "./dom.js";
 
-const STAT = { Present: ["Có mặt", "emerald"], Absent: ["Vắng", "amber"], "": ["Chưa điểm danh", "slate"] };
 // ctx: { db, user, role, students, sessions, courseOf, evaluations (đã duyệt), teachers }
 // opts.agency: bộ chỉ số của agency (tiến độ gói và RC hiện tại thay cho tổng buổi / RC hoàn thành)
 export function renderReportPanel(el, ctx, sc, initialTab = "sessions", opts = {}) {
@@ -25,7 +25,7 @@ export function renderReportPanel(el, ctx, sc, initialTab = "sessions", opts = {
       body.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" },
         h("select", { id: "repCycle", class: "input-control", onchange: (e) => { cycle = e.target.value; paint(); } }, h("option", { value: "" }, "Tất cả chu kỳ RC"), nos.map((n) => h("option", { value: n, selected: String(n) === cycle }, `Chu kỳ RC${n}`)), h("option", { value: "makeup", selected: cycle === "makeup" }, "Chỉ buổi học bù")),
         h("select", { id: "repStatus", class: "input-control", onchange: (e) => { status = e.target.value; paint(); } }, [["", "Tất cả trạng thái"], ["Present", "Có mặt"], ["Absent", "Vắng"]].map(([v, l]) => h("option", { value: v, selected: v === status }, l)))), pill(`${list.length} buổi học`, "slate", "mono")),
-        h("div", { style: "display:flex;flex-direction:column;gap:12px", id: "sessionReports" }, list.length ? list.map((s) => { const rc = rcOf(s, sc), [l, c] = STAT[s.status] || STAT[""];
+        h("div", { style: "display:flex;flex-direction:column;gap:12px", id: "sessionReports" }, list.length ? list.map((s) => { const rc = rcOf(s, sc), [l, c] = attendancePill(s.status);
           return h("div", { class: "card", style: "padding:16px 20px", "data-session": s.id },
             h("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--border-color);margin-bottom:10px" },
               h("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }, pill(s.makeupOf ? "Học bù - Không tính RC" : rc ? `RC #${rc.no} · Buổi ${rc.seq}/10` : "Buổi học", s.makeupOf ? "amber" : "indigo", "mono"), h("span", { class: "mono", style: "font-weight:600;font-size:12.5px" }, `${dmy(s.date)}${s.time ? " · " + s.time : ""}`), teachers[s.teacherId] ? h("span", { class: "note" }, `· GV: ${teachers[s.teacherId]}`) : null), pill(l, c)),

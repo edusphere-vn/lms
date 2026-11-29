@@ -1,9 +1,4 @@
-import { auth, db, usernameToEmail } from "./firebase.js";
-import {
-  signInWithEmailAndPassword, updatePassword, signOut,
-  EmailAuthProvider, reauthenticateWithCredential,
-} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { doc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { auth, db, usernameToEmail, signInWithEmailAndPassword, updatePassword, signOut, EmailAuthProvider, reauthenticateWithCredential, doc, getDoc, updateDoc } from "./firebase.js";
 
 const $ = (id) => document.getElementById(id);
 const show = (id) => { for (const s of ["login", "change"]) $(s).hidden = s !== id; };

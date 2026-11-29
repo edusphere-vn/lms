@@ -1,8 +1,9 @@
 // Trang "Lương" của admin theo file mẫu: chọn tháng, bảng tổng hợp theo giáo viên (kèm phụ cấp admin nhập), xuất CSV, chốt lương.
 // Kỳ lương từ ngày 1 đến cuối tháng. Có mặt trả đủ, học viên Vắng trả mức vắng, Hủy bằng 0 (đã có buổi bù). Lớp nhóm tính theo buổi.
-import { collection, getDocs, doc, setDoc, writeBatch, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, doc, setDoc, query, where } from "./firebase.js";
+import { rowsOf, writeInBatches } from "./data.js";
 import { computePayroll, monthRange, payrollCsv } from "./payroll-core.js";
-import { h, pill, toast, downloadText, vnd } from "./dom.js";
+import { h, pill, toast, downloadText } from "./dom.js";
 
 export async function renderPayroll(main, { db, alive = () => true }) {
   const now = new Date(), prev = now.getDate() >= 25 ? now : new Date(now.getFullYear(), now.getMonth() - 1, 1);   // cuối tháng mặc định tháng này, đầu tháng mặc định tháng trước (kỳ cần chốt)
@@ -17,7 +18,7 @@ export async function renderPayroll(main, { db, alive = () => true }) {
       const [ss, ts, cs, al] = await Promise.all([getDocs(query(collection(db, "sessions"), where("date", ">=", from), where("date", "<=", to))), getDocs(collection(db, "teachers")), getDocs(collection(db, "config")),
         getDocs(query(collection(db, "allowances"), where("ym", "==", month))).catch(() => ({ docs: [] }))]);
       if (!alive()) return;
-      const sessions = ss.docs.map((d) => ({ id: d.id, ...d.data() })), teachers = ts.docs.map((d) => ({ id: d.id, name: d.data().name || d.id, ...d.data() }));
+      const sessions = rowsOf(ss), teachers = ts.docs.map((d) => ({ id: d.id, name: d.data().name || d.id, ...d.data() }));
       const allowances = Object.fromEntries(al.docs.map((d) => [d.data().teacherId, d.data()]));
       const config = Object.fromEntries(cs.docs.map((d) => [d.id, d.data()]));
       const compute = () => computePayroll({ sessions, teachers, config, allowances });
@@ -48,7 +49,7 @@ export async function renderPayroll(main, { db, alive = () => true }) {
         armed = false; lock.disabled = true; say("Đang chốt...");
         try {
           const ids = rows.flatMap((r) => r.lines.filter((l) => !l.locked).map((l) => l.id));
-          for (let i = 0; i < ids.length; i += 400) { const b = writeBatch(db); for (const id of ids.slice(i, i + 400)) b.update(doc(db, "sessions", id), { locked: true }); await b.commit(); }
+          await writeInBatches(db, ids, (b, id) => b.update(doc(db, "sessions", id), { locked: true }));
           say(`Đã chốt ${ids.length} buổi. Giáo viên không sửa được các buổi này nữa.`, "ok"); go.click();
         } catch (e) { say("Không chốt được: " + (e.code || e.message), "err"); lock.disabled = false; }
       };

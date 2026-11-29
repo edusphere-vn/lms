@@ -1,6 +1,6 @@
 // Doc sheet lich giao vien (ClassSKD): cac khoi giao vien xep chong nhau, moi khoi co dong tieu de "VN Time | PH Time | Monday..Sunday"
 // va cac dong 30 phut. Mau o (nen) cho biet o "Khong ranh" (do sam) hoac "Giu cho" (vang).
-import { normName, START_MIN, STEP, ROWS, cellKey } from "./grid-core.js";
+import { START_MIN, STEP, ROWS, cellKey } from "./grid-core.js";
 import { teacherKey, titleCase } from "./import-core.js";
 
 const NA_FILLS = new Set(["980000", "85200C", "FF0000"]), RES_FILLS = new Set(["FFFF00"]);

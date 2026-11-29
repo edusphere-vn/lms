@@ -1,13 +1,12 @@
 // Trang "Hồ sơ học viên" của admin: danh sách lọc được, hàng chờ duyệt đánh giá cuối RC, và hồ sơ lớp mở ngay trong trang (General, RC1-n, Evaluation).
 // Từ nơi khác (bảng Học viên, ngăn kéo giáo viên / agency) gọi requestOpen(sc) rồi chuyển sang trang này.
-import { collection, getDocs, getDoc, query, where, updateDoc, doc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-import { auth } from "./firebase.js";
+import { auth, collection, getDocs, query, where, updateDoc, doc } from "./firebase.js";
 import { normName } from "./grid-core.js";
 import { mountDossier } from "./dossier.js";
 import { evalId, kindOf } from "./eval-core.js";
+import { docs, rowsOf, latestEnrollment } from "./data.js";
 import { h, dmy, pill } from "./dom.js";
 
-const docs = async (q) => (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
 let wanted = null;
 export const requestOpen = (sc) => { wanted = sc; };
 
@@ -15,10 +14,9 @@ export async function renderDossiers(main, { db, alive = () => true, setBadge = 
   const [ts, ss, es, subs] = await Promise.all([getDocs(collection(db, "teachers")), getDocs(collection(db, "students")), getDocs(collection(db, "enrollments")), docs(query(collection(db, "evaluations"), where("status", "==", "Submitted")))]);
   if (!alive()) return;
   const teachers = Object.fromEntries(ts.docs.map((d) => [d.id, d.data().name || d.id]));
-  const students = ss.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.fullName || a.id).localeCompare(b.fullName || b.id));
+  const students = rowsOf(ss).sort((a, b) => (a.fullName || a.id).localeCompare(b.fullName || b.id));
   const byId = Object.fromEntries(students.map((s) => [s.id, s]));
-  const enrolls = es.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.startDate || "").localeCompare(b.startDate || ""));
-  const courseOf = {}; for (const e of enrolls) courseOf[e.sc] = e;
+  const enrolls = rowsOf(es), courseOf = latestEnrollment(enrolls);
   let queue = subs;
 
   // mở hồ sơ lớp của một học viên ngay trong trang

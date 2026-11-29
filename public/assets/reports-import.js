@@ -1,12 +1,13 @@
 // Tab "Nhập báo cáo": nạp file lms_reports_export.json (xuất bằng Apps Script), ghép với học viên, xem trước rồi ghi buổi học và đánh giá.
-import { collection, getDocs, doc, writeBatch } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDocs, doc } from "./firebase.js";
+import { namesOf, rowsOf, writeInBatches } from "./data.js";
 import { matchStudents, planReport } from "./reports-import-core.js";
 import { matchTeacher, teacherKey } from "./import-core.js";
 
 export async function renderReports(main, { db, h, alive = () => true, outHost }) {
   const [sSnap, tSnap, aSnap] = await Promise.all(["students", "teachers", "agencies"].map((c) => getDocs(collection(db, c))));
   if (!alive()) return;
-  const students = sSnap.docs.map((d) => ({ sc: d.id, ...d.data() })), teachers = tSnap.docs.map((d) => ({ id: d.id, name: d.data().name || d.id }));
+  const students = rowsOf(sSnap, "sc"), teachers = namesOf(tSnap);
   void aSnap;
   const msg = h("div", { class: "msg", role: "status" }), out = h("div", {}), file = h("input", { type: "file", id: "repFile", accept: ".json,application/json" });
   main.append(h("p", { class: "note" }, "Chạy script Apps Script để xuất các file báo cáo thành file ", h("code", {}, "lms_reports_export.json"), " (xem docs/HUONG_DAN_XUAT_BAO_CAO.md), rồi chọn file đó ở đây. Hệ thống cho xem trước và chưa ghi gì cho đến khi bạn bấm Nhập."),
@@ -77,10 +78,7 @@ export async function renderReports(main, { db, h, alive = () => true, outHost }
           if (skipExisting && existing.has(w.path)) { skipped++; continue; }
           ops.push({ ref: doc(db, w.path), data: w.path.startsWith("students/") ? w.data : { ...w.data, importedAt: now }, merge: w.path.startsWith("students/") });
         }
-        for (let i = 0; i < ops.length; i += 400) {
-          const b = writeBatch(db); for (const o of ops.slice(i, i + 400)) b.set(o.ref, o.data, { merge: o.merge }); await b.commit();
-          say(`Đang ghi... ${Math.min(i + 400, ops.length)}/${ops.length}`);
-        }
+        await writeInBatches(db, ops, (b, o) => b.set(o.ref, o.data, { merge: o.merge }), { onProgress: (done, total) => say(`Đang ghi... ${done}/${total}`) });
         say(`Xong. Đã ghi ${ops.length} bản ghi của ${chosen.length} học viên` + (skipped ? `, bỏ qua ${skipped} bản ghi đã có.` : "."), "ok");
       } catch (e) { say("Không ghi được: " + (e.code || e.message), "err"); go.disabled = false; }
     };

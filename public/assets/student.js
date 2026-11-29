@@ -1,31 +1,28 @@
 // Cổng học viên theo file mẫu: Lịch học (buổi sắp tới, link Meet thật), Báo cáo, Học phí (mới), Tài liệu, Thông báo.
-import { collection, getDocs, getDoc, doc, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { collection, getDoc, doc, query, where } from "./firebase.js";
+import { docs, soft, latestEnrollment, requireClaim } from "./data.js";
 import { mountAppShell, todayChip } from "./appshell.js";
 import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderMaterials } from "./materials-view.js";
 import { renderReportPanel } from "./report-view.js";
 import { buildReport } from "./report-core.js";
 import { rcOf } from "./dossier.js";
-import { paidOf, debtOf, statusOf, isOverdue, STATUS_TEXT } from "./tuition-core.js";
-import { h, dm, dmy, vnd, pill, toast, todayIso, safeUrl, initials, endTime } from "./dom.js";
+import { paidOf, debtOf, statusOf, isOverdue, STATUS_TEXT, STATUS_PILL } from "./tuition-core.js";
+import { h, dmy, vnd, pill, toast, todayIso, safeUrl, initials, endTime, copyText } from "./dom.js";
 
-const docs = async (q) => (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
 const dayShort = (iso) => { const d = new Date(iso + "T00:00:00").getDay(); return d === 0 ? "CN" : "T" + (d + 1); };
-const STATUS_PILL = { paid: "emerald", partial: "amber", pending: "rose" };
-async function copy(text) { try { await navigator.clipboard.writeText(text); toast("Đã sao chép link lớp học"); } catch { toast("Không sao chép được, hãy chép thủ công: " + text); } }
+const copy = async (text) => toast(await copyText(text) ? "Đã sao chép link lớp học" : "Không sao chép được, hãy chép thủ công: " + text);
 
 export async function startStudent({ db, user, profile, root, onSignOut }) {
-  const claims = (await user.getIdTokenResult()).claims, sc = claims.sc || profile.sc;
-  if (claims.role !== "student" || !claims.sc) throw new Error("Tài khoản chưa có quyền học viên (thiếu claim). Nhờ admin bấm Đặt lại mật khẩu.");
+  const { sc } = await requireClaim(user, "student", "sc");
   root.replaceChildren(h("p", { class: "note", style: "padding:24px" }, "Đang tải..."));
-  const soft = (p, d) => p.catch(() => d);
   const [sessions, evaluations, enrollments, tuition, meDoc, notices] = await Promise.all([
     docs(query(collection(db, "sessions"), where("scs", "array-contains", sc))), docs(query(collection(db, "evaluations"), where("sc", "==", sc), where("status", "==", "Approved"))), docs(query(collection(db, "enrollments"), where("sc", "==", sc))),
     soft(docs(query(collection(db, "tuition"), where("sc", "==", sc))), []), soft(getDoc(doc(db, "students", sc)), null), soft(loadNotices(db, user.uid, "student"), { list: [], read: {} })]);
   const me = meDoc?.data?.() || {}, name = me.fullName || profile.displayName || sc, teachers = me.teacherNames || {};
   const myCourses = new Set(enrollments.map((e) => e.courseId).filter(Boolean));
   const materials = (await soft(docs(query(collection(db, "materials"), where("forStudents", "==", true))), [])).filter((m) => !m.courseId || myCourses.has(m.courseId));
-  const courseOf = {}; for (const e of [...enrollments].sort((a, b) => (a.startDate || "").localeCompare(b.startDate || ""))) courseOf[e.sc] = e;
+  const courseOf = latestEnrollment(enrollments);
   const ctx = { db, user, role: "student", students: { [sc]: { ...me, id: sc } }, sessions, courseOf, evaluations, teachers };
   const today = todayIso(), rep = buildReport({ sc, sessions, evaluations }), meet = safeUrl(me.meetLink), teacherList = Object.values(teachers).join(", ");
   let shell = null;

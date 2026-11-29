@@ -649,7 +649,7 @@
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 16px;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
 
     .kpi-card {
@@ -1486,9 +1486,9 @@
     }
 .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 16px;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
 .kpi-top {
       display: flex;
@@ -1502,12 +1502,17 @@
       letter-spacing: -0.02em;
       font-variant-numeric: tabular-nums;
     }
+/* Hàng thẻ dưới hàng chỉ số: hai cột đều nhau, cùng khoảng cách 16px với .kpi-grid nên mép trái/phải thẳng hàng với 2 thẻ chỉ số phía trên */
 .overview-split {
       display: grid;
-      grid-template-columns: 1.15fr 1fr;
-      gap: 20px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
       align-items: start;
     }
+.overview-split > .card { margin-bottom: 0; min-width: 0; }
+.overview-split .card-header > :first-child { flex: 1 1 0; min-width: 0; }
+.overview-split .card-header > .pill, .overview-split .card-header > span { flex: none; }
+.overview-split .card-body { padding: 16px 20px 20px; }
 .action-item {
       padding: 13px 15px;
       border: 1px solid var(--border-color);
@@ -2190,7 +2195,7 @@ body[data-theme="blue"] .nav-item.active .nav-badge { background: #DBEAFE; }
 .rc-box .row { display: flex; justify-content: space-between; font-size: 12px; }
 .readonly-banner { border: 1px solid var(--accent-border); background: var(--accent-soft); border-radius: var(--radius-lg); padding: 12px 16px; margin: 18px 0; font-size: 13px; color: var(--text-primary); }
 .readonly-banner .pill { margin-bottom: 6px; }
-@media (max-width: 1180px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .report-fields { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 1180px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .report-fields { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 640px) {
   .kpi-grid { grid-template-columns: 1fr; }
   .report-fields { grid-template-columns: 1fr; }

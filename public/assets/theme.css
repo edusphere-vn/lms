@@ -53,15 +53,15 @@
     }
 
     html, body {
-      height: 100%;
+      min-height: 100%;
       background-color: var(--bg-canvas);
       color: var(--text-primary);
       font-family: var(--font-sans);
       font-size: 13.5px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
     }
+    body { overflow-x: clip; }
 
     button, input, select, textarea {
       font-family: inherit;
@@ -2119,3 +2119,101 @@ dialog.dossier::backdrop { background: rgba(15,23,42,.45); }
 .goal-list { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; } .goal-list li { margin: 2px 0; }
 .score-big { font-size: 28px; font-weight: 800; color: var(--accent-primary); font-family: "JetBrains Mono", monospace; }
 .pillrow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* ===== Sát file mẫu (bản 2026-11-29 chiều) ===== */
+/* Admin và Giáo viên dùng xanh dương như file mẫu; Học viên và Agency giữ indigo */
+body[data-theme="blue"] { --accent-primary: #2563EB; --accent-hover: #1D4ED8; --accent-soft: #EFF6FF; --accent-border: #BFDBFE; }
+body[data-theme="blue"] .nav-item.active .nav-badge { background: #DBEAFE; }
+.nav-badge.slate { background: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border-color); }
+.nav-badge.rose { background: var(--rose-bg); color: var(--rose); border-color: var(--rose-border); }
+.nav-item.active .nav-badge.amber { background: var(--amber-bg); color: var(--amber); border-color: var(--amber-border); }
+.nav-sub-item { padding-left: 34px; font-size: 13px; }
+.sidebar-footer-note { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-secondary); background: var(--bg-surface); }
+.role-sub { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.role-sub.mono { font-size: 10.5px; }
+.today-chip { font-size: 11px; }
+.topbar-right .btn { white-space: nowrap; }
+.lifecycle-bar { padding: 8px 28px; }
+.lc-arrow { color: var(--text-muted); }
+/* Trang danh mục: hàng công cụ (tìm, lọc bên trái, nút bên phải) rồi thẻ chứa bảng */
+.page-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.page-toolbar .filter-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.page-toolbar .filter-group > input[type="search"], .page-toolbar .filter-group > input[type="text"] { width: 260px; max-width: 100%; }
+.page-toolbar .filter-group > select { width: auto; min-width: 150px; }
+.page-toolbar .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.card-header .card-text { min-width: 0; }
+.card-header .card-desc { font-size: 12.5px; color: var(--text-secondary); margin-top: 3px; }
+.cell-main { font-weight: 600; color: var(--text-primary); }
+.cell-sub { font-size: 12px; color: var(--text-secondary); margin-top: 1px; }
+.data-table td.actions-cell { text-align: right; white-space: nowrap; }
+.data-table td.actions-cell .btn + .btn { margin-left: 6px; }
+.data-table th.right, .data-table td.right { text-align: right; }
+.table-empty { padding: 22px 20px; color: var(--text-secondary); font-size: 13px; }
+/* Hệ thống: lưới 3 thẻ */
+.system-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; align-items: start; }
+.system-cards .card-body > * + * { margin-top: 12px; }
+.dropzone { border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: 18px; text-align: center; background: var(--bg-canvas); }
+.info-box { border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px 14px; background: var(--bg-canvas); font-size: 12.5px; color: var(--text-secondary); }
+/* Lưới lịch dạng thẻ (giáo viên) */
+.week-grid-wrap { overflow-x: auto; }
+.week-grid { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 860px; }
+.week-grid th, .week-grid td { border: 1px solid var(--border-color); padding: 6px; vertical-align: top; }
+.week-grid th { background: var(--bg-canvas); font-size: 12px; font-weight: 600; color: var(--text-primary); padding: 10px 6px; }
+.week-grid th .mono { color: var(--text-secondary); font-weight: 500; }
+.week-grid th.today { color: var(--accent-primary); background: var(--accent-soft); }
+.week-grid td.time { width: 92px; text-align: center; vertical-align: middle; font-family: var(--font-mono); font-size: 12.5px; color: var(--text-primary); background: var(--bg-surface); }
+.week-grid td.slot { height: 72px; background: var(--bg-surface); }
+.slot-card { display: block; width: 100%; text-align: left; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+.slot-card + .slot-card { margin-top: 4px; }
+.slot-card:hover { border-color: var(--accent-primary); }
+.slot-card .sc-name { font-weight: 700; font-size: 12px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot-card .sc-sub { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot-card .sc-rc { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent-primary); font-weight: 600; }
+.slot-card.makeup { background: var(--amber-bg); border-color: var(--amber-border); } .slot-card.makeup .sc-rc { color: var(--amber); }
+.slot-card.busy { background: #FEE2E2; border-color: var(--rose-border); cursor: default; } .slot-card.hold { background: #FEF9C3; border-color: #FDE68A; cursor: default; }
+.grid-caption { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 11px 16px; background: var(--bg-canvas); border-bottom: 1px solid var(--border-color); font-size: 12.5px; color: var(--text-secondary); }
+/* Báo cáo tuần: mỗi buổi là một thẻ nhập nhanh */
+.report-card { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 16px 20px; margin-bottom: 14px; }
+.report-card.done { border-color: var(--emerald-border); }
+.report-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }
+.report-card-head .att { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); }
+.report-card-head .att select { width: auto; min-width: 170px; }
+.report-fields { display: grid; grid-template-columns: 1fr 1.3fr 1fr auto; gap: 12px; align-items: end; padding-top: 12px; }
+.report-fields label { display: block; font-size: 12px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
+.report-fields .btn { height: 36px; }
+.date-chip { font-family: var(--font-mono); font-size: 11.5px; padding: 3px 9px; border-radius: var(--radius-full); background: var(--bg-subtle); border: 1px solid var(--border-color); color: var(--text-secondary); }
+/* Thẻ tài liệu: dòng thông tin + 2 nút */
+.material-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--text-muted); margin-top: auto; padding-top: 10px; }
+.material-meta b { color: var(--text-primary); font-weight: 600; }
+.material-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.rc-box { border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 9px 11px; margin-top: 10px; background: var(--bg-surface); }
+.rc-box .row { display: flex; justify-content: space-between; font-size: 12px; }
+.readonly-banner { border: 1px solid var(--accent-border); background: var(--accent-soft); border-radius: var(--radius-lg); padding: 12px 16px; margin: 18px 0; font-size: 13px; color: var(--text-primary); }
+.readonly-banner .pill { margin-bottom: 6px; }
+@media (max-width: 1180px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .report-fields { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) {
+  .kpi-grid { grid-template-columns: 1fr; }
+  .report-fields { grid-template-columns: 1fr; }
+  .page-toolbar .filter-group > input, .page-toolbar .filter-group > select { width: 100% !important; min-width: 0; }
+  .page-toolbar .actions { width: 100%; } .page-toolbar .actions .btn { flex: 1; }
+  .topbar-right .today-chip { display: none; }
+  .lifecycle-bar { padding: 8px 16px; }
+  .report-card-head .att { margin-left: 0; width: 100%; } .report-card-head .att select { flex: 1; }
+}
+body.font-inter { --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+body.font-inter .topbar-title, body.font-inter .card-title, body.font-inter .brand-name, body.font-inter .kpi-value { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; }
+.name-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--text-primary); border-bottom: 1px dashed var(--border-strong); cursor: pointer; text-align: left; line-height: 1.35; }
+.name-link:hover { color: var(--accent-primary); border-bottom-color: var(--accent-primary); }
+button.pill { cursor: pointer; font-family: inherit; } button.pill:hover { filter: brightness(.97); border-color: var(--accent-primary); }
+.btn-danger-soft { background: var(--bg-surface); color: var(--rose); border: 1px solid var(--rose-border); } .btn-danger-soft:hover:not(:disabled) { background: var(--rose-bg); }
+.card-header { gap: 12px; }
+.page-toolbar .gtabs { margin: 0; }
+.page-toolbar .input-control, .page-toolbar select, .page-toolbar input[type="search"], .page-toolbar input[type="date"], .page-toolbar input[type="month"] { padding: 6px 10px; font-size: 13px; height: 34px; }
+.page-toolbar .filter-group > select { min-width: 130px; }
+.page-toolbar .filter-group > input[type="search"] { width: 240px; }
+.page-toolbar .btn { height: 34px; }
+.page-toolbar .btn.btn-xs { height: 30px; }
+.msg:empty { display: none; }
+.card:has(> .grid-caption) { padding: 0; overflow: hidden; } .week-grid { border-style: hidden; }
+@media (max-width: 1023px) { .overview-split, .two-col, .profile-grid, .general-grid { grid-template-columns: minmax(0, 1fr) !important; } }
+@media (max-width: 640px) { .page-toolbar .actions > select { width: 100% !important; } }

@@ -3,16 +3,16 @@ import { collection, getDocs, doc, writeBatch } from "https://www.gstatic.com/fi
 import { matchStudents, planReport } from "./reports-import-core.js";
 import { matchTeacher, teacherKey } from "./import-core.js";
 
-export async function renderReports(main, { db, h, alive = () => true }) {
+export async function renderReports(main, { db, h, alive = () => true, outHost }) {
   const [sSnap, tSnap, aSnap] = await Promise.all(["students", "teachers", "agencies"].map((c) => getDocs(collection(db, c))));
   if (!alive()) return;
   const students = sSnap.docs.map((d) => ({ sc: d.id, ...d.data() })), teachers = tSnap.docs.map((d) => ({ id: d.id, name: d.data().name || d.id }));
   void aSnap;
   const msg = h("div", { class: "msg", role: "status" }), out = h("div", {}), file = h("input", { type: "file", id: "repFile", accept: ".json,application/json" });
-  main.append(h("div", { class: "bar" }, h("h2", {}, "Nhập báo cáo cũ (từ các file Google Sheet)")),
-    h("div", { class: "wrap", style: "padding:16px" },
-      h("p", {}, "Chạy script Apps Script để xuất các file báo cáo thành file ", h("code", {}, "lms_reports_export.json"), " (xem docs/HUONG_DAN_XUAT_BAO_CAO.md), rồi chọn file đó ở đây. Hệ thống đọc file trong trình duyệt, cho xem trước và chưa ghi gì cho đến khi anh bấm Nhập."),
-      file, msg), out);
+  main.append(h("p", { class: "note" }, "Chạy script Apps Script để xuất các file báo cáo thành file ", h("code", {}, "lms_reports_export.json"), " (xem docs/HUONG_DAN_XUAT_BAO_CAO.md), rồi chọn file đó ở đây. Hệ thống cho xem trước và chưa ghi gì cho đến khi bạn bấm Nhập."),
+    h("label", { class: "btn btn-primary", style: "width:100%;justify-content:center;cursor:pointer" }, "Chọn file báo cáo (.json)", file), msg);
+  file.style.display = "none";
+  (outHost || main).append(out);
   const say = (t, cls = "") => { msg.className = "msg " + cls; msg.textContent = t; };
 
   file.addEventListener("change", async () => {

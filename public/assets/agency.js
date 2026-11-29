@@ -1,6 +1,6 @@
 // Cổng agency theo file mẫu: Học viên (thẻ chọn nhanh + báo cáo chỉ đọc), Tài chính (học phí, công nợ, hoa hồng), Thông báo.
 import { collection, getDocs, getDoc, doc, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-import { mountAppShell } from "./appshell.js";
+import { mountAppShell, todayChip } from "./appshell.js";
 import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderReportPanel } from "./report-view.js";
 import { buildReport } from "./report-core.js";
@@ -35,7 +35,7 @@ export async function startAgency({ db, user, profile, root, onSignOut }) {
   // ---- Học viên ----
   function studentsPage(el) {
     if (!students.length) { el.replaceChildren(h("div", { class: "card", style: "padding:32px;text-align:center" }, h("h3", { style: "margin:0 0 6px" }, "Chưa có học viên nào"), h("p", { class: "note" }, "Học viên thuộc đối tác của bạn sẽ hiện ở đây."))); return; }
-    const panel = h("div", { id: "agencyProfile" }), grid = h("div", { class: "agency-student-grid", id: "agencyStudentCards" }), sel = h("select", { id: "agStudent", style: "width:265px;font-weight:600" }, students.map((s) => h("option", { value: s.id }, `${s.fullName || s.id} (${s.id})`)));
+    const panel = h("div", { id: "agencyProfile" }), grid = h("div", { class: "agency-student-grid", id: "agencyStudentCards" }), sel = h("select", { id: "agStudent", class: "input-control", style: "width:auto;min-width:240px;font-weight:600" }, students.map((s) => h("option", { value: s.id }, `${s.fullName || s.id} (${s.id})`)));
     const search = h("input", { type: "search", id: "agSearch", class: "input-control", placeholder: "Tìm học viên theo tên hoặc mã...", style: "width:240px" });
     const pick = (sc) => { selected = sc; sel.value = sc; paintCards(); paintPanel(); };
     function paintCards() {
@@ -44,12 +44,18 @@ export async function startAgency({ db, user, profile, root, onSignOut }) {
         return h("div", { class: "agency-stu-card" + (isSel ? " selected" : ""), "data-sc": s.id, onclick: () => pick(s.id) },
           h("div", { style: "display:flex;align-items:flex-start;justify-content:space-between;gap:8px" }, h("div", { style: "display:flex;align-items:center;gap:10px" }, h("div", { class: "stu-initials", style: "width:36px;height:36px;font-size:12.5px" }, initials(s.fullName || s.id)),
             h("div", {}, h("div", { style: "font-weight:700;font-size:14px" }, s.fullName || s.id), h("div", { class: "mono note" }, `${s.id}${Object.values(s.teacherNames || {})[0] ? " · GV: " + Object.values(s.teacherNames)[0] : ""}`))), isSel ? pill("Đang xem", "indigo") : null),
-          h("div", { class: "note" }, courseOf[s.id]?.courseId || ""), h("div", { style: "display:flex;justify-content:space-between;align-items:center" }, h("span", { class: "mono", style: "font-weight:700" }, `RC${r.rcNo} · ${r.inRc}/10`), approved.length ? pill(`✓ Đã duyệt RC${approved[0].rcNo}`, "emerald") : pill(`Đang học RC${r.rcNo}`, "slate")));
+          h("div", { class: "note" }, courseOf[s.id]?.courseId || "Chưa gán khóa"),
+          h("div", { class: "rc-box" }, h("div", { class: "row" }, h("span", {}, `Chu kỳ RC #${r.rcNo}`), h("span", { class: "mono", style: "font-weight:700" }, `${r.inRc}/10 buổi`)),
+            h("div", { class: "rc-track", style: "margin-top:6px" }, h("div", { class: "rc-fill" + (r.inRc >= 10 ? " done" : ""), style: `width:${Math.min(100, r.inRc * 10)}%` }))),
+          h("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px" }, h("span", { class: "mono note" }, courseOf[s.id]?.sessions ? `Còn ${Math.max(0, courseOf[s.id].sessions - r.counted)}/${courseOf[s.id].sessions} buổi` : `${r.counted} buổi đã học`),
+            approved.length ? pill(`✓ Đã duyệt RC #${approved[0].rcNo}`, "emerald") : r.inRc >= 10 ? pill("⏳ Chờ Admin duyệt", "amber") : pill(`Đang học RC #${r.rcNo}`, "slate")));
       }));
     }
-    function paintPanel() { if (selected) renderReportPanel(panel, ctx, selected, tab, { agency: true, pkg: courseOf[selected]?.sessions }); }
+    let paintPanel = function () { if (selected) renderReportPanel(panel, ctx, selected, tab, { agency: true, pkg: courseOf[selected]?.sessions }); };
     search.oninput = paintCards; sel.onchange = () => pick(sel.value);
-    el.replaceChildren(h("div", { class: "toolbar-row" }, h("div", {}, h("h2", { style: "font-size:15px;font-weight:700;margin:0" }, "Học viên thuộc đối tác"), h("p", { class: "note", style: "margin:2px 0 0" }, "Chọn thẻ học viên hoặc dùng danh sách chọn nhanh để xem hồ sơ học tập")), h("div", { class: "filter-group" }, search, sel)), grid, h("div", { style: "height:14px" }), panel);
+    const banner = h("div", { class: "readonly-banner" }), paintBanner = () => banner.replaceChildren(pill("Chế độ Chỉ xem (Read-only) · Đối tác Agency", "indigo"), h("div", {}, "Đang xem hồ sơ học tập của học viên ", h("strong", {}, `${byId[selected]?.fullName || selected} (${selected})`), " thuộc đối tác ", h("strong", {}, agName), ". Dữ liệu chỉ xem, đồng bộ với Cổng Học viên."));
+    el.replaceChildren(h("div", { class: "page-toolbar" }, h("div", {}, h("h2", { style: "font-size:15px;font-weight:700;margin:0" }, "Danh sách học viên thuộc đối tác Agency"), h("p", { class: "note", style: "margin:2px 0 0" }, "Chọn thẻ học viên bên dưới hoặc dùng danh sách chọn nhanh để xem hồ sơ học tập chi tiết")), h("div", { class: "filter-group", style: "flex:0 1 auto" }, search, h("span", { class: "note" }, "Chọn nhanh:"), sel)), grid, banner, panel);
+    const pp = paintPanel; paintPanel = () => { paintBanner(); pp(); };
     paintCards(); paintPanel();
   }
 
@@ -58,7 +64,7 @@ export async function startAgency({ db, user, profile, root, onSignOut }) {
     const recs = tuition.filter((r) => byId[r.sc]), t = totalsOf(recs, rate);
     const kpi = (label, val, sub, badge, kind, extra = "") => h("div", { class: "kpi-card" }, h("div", { class: "kpi-label" }, h("span", {}, label), pill(badge, kind)), h("div", { class: "kpi-value mono", style: extra }, val), h("div", { class: "kpi-sub" }, sub));
     const search = h("input", { type: "search", id: "agFinSearch", class: "input-control", placeholder: "Tìm học viên...", style: "width:240px" });
-    const st = h("select", { id: "agFinStatus", style: "width:auto" }, [["", "Mọi trạng thái"], ["paid", "Đã thanh toán"], ["partial", "Thanh toán một phần"], ["pending", "Chờ thanh toán"]].map(([v, l]) => h("option", { value: v }, l)));
+    const st = h("select", { id: "agFinStatus", class: "input-control" }, [["", "Mọi trạng thái"], ["paid", "Đã thanh toán"], ["partial", "Thanh toán một phần"], ["pending", "Chờ thanh toán"]].map(([v, l]) => h("option", { value: v }, l)));
     const tbody = h("tbody", {}), badge = h("span", {});
     const view = () => { const q = norm(search.value); return recs.filter((r) => (!q || norm(`${byId[r.sc]?.fullName || ""} ${r.sc}`).includes(q)) && (!st.value || statusOf(r) === st.value)); };
     const paint = () => {
@@ -94,11 +100,12 @@ export async function startAgency({ db, user, profile, root, onSignOut }) {
   }
 
   shell = mountAppShell({
-    root, brandSub: "Cổng đối tác", identity: { portal: "Agency", name: agName, sub: agencyId, who: "Agency" }, onSignOut, hero, initial: "students",
-    groups: [{ label: "Đối tác", items: [
-      { key: "students", label: "Học viên", title: "Hồ sơ học viên của đối tác", refresh: true, render: (el) => studentsPage(el) },
-      { key: "finance", label: "Tài chính", title: "Tài chính, học phí và hoa hồng đối tác", refresh: true, render: (el) => financePage(el) },
-      { key: "notices", label: "Thông báo", title: "Thông báo", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "agency", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
+    root, brandSub: "Agency Portal · Đối tác", identity: { portal: "Cổng Agency", name: agName, sub: `${agencyId} · ${students.length} HV · HH ${rate}%`, subMono: true, who: "Agency" }, onSignOut, hero, initial: "students",
+    topRight: (api) => [todayChip(), h("button", { class: "btn btn-primary btn-xs", type: "button", onclick: () => api.show("finance") }, `Xem công nợ & Hoa hồng ${rate}%`)],
+    groups: [{ label: "Cổng đối tác Agency", items: [
+      { key: "students", label: "Hồ sơ học viên", title: "Hồ sơ học viên thuộc Agency (Chỉ xem)", crumb: "Hồ sơ học viên", icon: "users", badgeKind: "indigo", refresh: true, render: (el) => studentsPage(el) },
+      { key: "finance", label: "Tài chính - Học phí", title: "Tài chính, Công nợ & Hoa hồng", icon: "dollar", refresh: true, render: (el) => financePage(el) },
+      { key: "notices", label: "Thông báo", title: "Thông báo", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "agency", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });
   shell.setBadge("notices", unreadOf(notices));
   return shell;

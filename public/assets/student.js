@@ -1,6 +1,6 @@
 // Cổng học viên theo file mẫu: Lịch học (buổi sắp tới, link Meet thật), Báo cáo, Học phí (mới), Tài liệu, Thông báo.
 import { collection, getDocs, getDoc, doc, query, where } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-import { mountAppShell } from "./appshell.js";
+import { mountAppShell, todayChip } from "./appshell.js";
 import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderMaterials } from "./materials-view.js";
 import { renderReportPanel } from "./report-view.js";
@@ -52,8 +52,8 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
     el.replaceChildren(spotlight,
       h("div", { class: "card", style: "margin-bottom:20px" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, "Danh sách buổi học sắp tới"), h("p", { class: "card-subtitle" }, "Tự cập nhật khi trung tâm xếp lịch")), pill(`${upcoming.length} buổi sắp tới`, "indigo", "mono")),
         rows.length ? h("div", { class: "table-wrap", id: "upcoming" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Ngày và giờ học", "Khóa học", "Giáo viên", "Phân loại", "Phòng học 1-1"].map((t, i) => h("th", { style: i === 4 ? "text-align:right" : "" }, t)))),
-          h("tbody", {}, rows.map((x) => h("tr", {}, h("td", { class: "mono", style: "font-weight:600" }, `${dmy(x.date)}${x.time ? " · " + x.time : ""}${x.minutes ? ` (${x.minutes}p)` : ""}`), h("td", {}, x.topic || courseOf[sc]?.courseId || ""), h("td", {}, teachers[x.teacherId] || ""),
-            h("td", {}, pill(x.makeupOf ? "Học bù" : rcOf(x, sc) ? `RC${rcOf(x, sc).no}` : "Chính khóa", x.makeupOf ? "amber" : "indigo", "mono")), h("td", { style: "text-align:right" }, meet ? h("a", { class: "btn btn-soft btn-xs", href: meet, target: "_blank", rel: "noopener noreferrer" }, "Vào lớp") : "—")))))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "Hiện chưa có buổi học sắp tới."))),
+          h("tbody", {}, rows.map((x) => h("tr", {}, h("td", { class: "mono", style: "font-weight:600" }, `${dmy(x.date)}${x.time ? " · " + x.time : ""}${x.minutes ? ` (${x.minutes}p)` : ""}`), h("td", {}, x.topic || courseOf[sc]?.courseId || ""), h("td", {}, teachers[x.teacherId] || teacherList || "—"),
+            h("td", {}, pill(x.makeupOf ? "Học bù · Không tính RC" : rcOf(x, sc) ? `Chính thức RC #${rcOf(x, sc).no} · Buổi ${rcOf(x, sc).seq}/10` : "Chính khóa", x.makeupOf ? "amber" : "indigo", "mono")), h("td", { style: "text-align:right" }, meet ? h("a", { class: "btn btn-soft btn-xs", href: meet, target: "_blank", rel: "noopener noreferrer" }, "Vào lớp") : "—")))))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "Hiện chưa có buổi học sắp tới."))),
       h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, "Lịch học cố định hằng tuần"), h("p", { class: "card-subtitle" }, "Khung giờ học 1-1 đã đăng ký với trung tâm")), pill(fixed.join(" · ") || "Chưa có", "slate", "mono")),
         h("div", { class: "card-body note" }, fixed.length ? ["Khung giờ học cố định của bạn là ", h("strong", { class: "mono", style: "color:var(--text-primary)" }, fixed.join(", ")), teacherList ? ` với giáo viên ${teacherList}.` : "."] : "Khung giờ sẽ hiện khi trung tâm tạo buổi học.", meet ? [" ", h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => copy(meet) }, "Sao chép link phòng học cố định")] : null)));
   }
@@ -83,13 +83,14 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
   }
 
   shell = mountAppShell({
-    root, brandSub: "Cổng học viên", identity: { portal: "Học viên", name, sub: sc, who: "Học viên" }, onSignOut, hero, initial: "schedule",
-    groups: [{ label: "Học tập", items: [
-      { key: "schedule", label: "Lịch học", title: "Lịch học và phòng học trực tuyến", refresh: true, render: (el) => schedulePage(el) },
-      { key: "reports", label: "Báo cáo", title: "Báo cáo học tập", render: (el) => renderReportPanel(el, ctx, sc) },
-      { key: "tuition", label: "Học phí", title: "Học phí và thanh toán", refresh: true, render: (el) => tuitionPage(el) },
-      { key: "materials", label: "Tài liệu", title: "Tài liệu học tập", render: (el) => renderMaterials(el, materials) },
-      { key: "notices", label: "Thông báo", title: "Thông báo", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "student", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
+    root, brandSub: "Student Portal · Học viên 1-1", identity: { portal: "Cổng Học viên", name, sub: `${sc} · RC${rep.rcNo} (${rep.inRc}/10)`, subMono: true, who: "Học viên" }, onSignOut, hero, initial: "schedule",
+    topRight: (api) => [todayChip(), meet ? h("a", { class: "btn btn-primary btn-xs", href: meet, target: "_blank", rel: "noopener noreferrer" }, "▶ Vào lớp học 1-1") : h("button", { class: "btn btn-primary btn-xs", type: "button", onclick: () => api.show("schedule") }, "▶ Vào lớp học 1-1")],
+    groups: [{ label: "Cổng học viên", items: [
+      { key: "schedule", label: "Lịch học", title: "Lịch học & Phòng học trực tuyến", icon: "calendar", badgeKind: "indigo", refresh: true, render: (el) => schedulePage(el) },
+      { key: "reports", label: "Báo cáo", title: "Hồ sơ học tập & Báo cáo RC", crumb: "Báo cáo (Chỉ xem)", icon: "file", render: (el) => renderReportPanel(el, ctx, sc) },
+      { key: "tuition", label: "Học phí", title: "Học phí & Thanh toán", icon: "card", refresh: true, render: (el) => tuitionPage(el) },
+      { key: "materials", label: "Tài liệu", title: "Tài liệu học tập", icon: "book", render: (el) => renderMaterials(el, materials) },
+      { key: "notices", label: "Thông báo", title: "Thông báo", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "student", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });
   shell.setBadge("notices", unreadOf(notices));
   const owing = tuition.some((r) => debtOf(r) > 0); if (owing) shell.setBadge("tuition", "!");

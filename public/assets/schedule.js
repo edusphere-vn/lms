@@ -33,15 +33,20 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const table = h("table", { class: "grid" });
   const wrapper = h("div", { class: "gridwrap", tabindex: "0", id: "gridwrap", "aria-label": "Lưới lịch" }, table);
   const datalist = h("datalist", { id: "stuNames" }, [...new Set(sS(sSnap).map((s) => s.fullName).filter(Boolean))].sort().map((n) => h("option", { value: n })));
-  const btn = (label, fn, id) => h("button", { class: "s", id, type: "button", onclick: () => { fn(); wrapper.focus(); } }, label);
-  const toolbar = h("div", { class: "bar gtool" },
-    btn("Hoàn tác", () => undoStep(), "gUndo"), btn("Làm lại", () => redoStep(), "gRedo"),
-    h("span", { class: "note" }, "Đặt màu vùng chọn:"),
-    btn("Tự động", () => setKind(undefined), "kAuto"), btn("Không rảnh", () => setKind("na"), "kNa"), btn("Giữ chỗ", () => setKind("res"), "kRes"),
-    status, dlg ? h("button", { class: "s", id: "skdImportBtn", type: "button", style: "margin-left:auto", onclick: () => openScheduleImport({ db, h, dlg, reload }) }, "Nhập lịch từ file Excel") : null,
-    dlg ? h("button", { class: "s", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "Tạo buổi học từ lịch") : null,
-    dlg ? h("button", { class: "s", id: "rcBtn", type: "button", onclick: () => openRcTools({ db, h, dlg }) }, "RC và học bù") : null);
-  main.append(h("div", { class: "bar" }, h("h2", {}, "Lịch giáo viên (lặp hằng tuần, giờ VN)")), tabs, toolbar, wrapper, datalist,
+  const btn = (label, fn, id) => h("button", { class: "btn btn-secondary btn-xs", id, type: "button", onclick: () => { fn(); wrapper.focus(); } }, label);
+  const toolbar = h("div", { class: "toolbar-row gtool", style: "padding:12px 16px;margin:0;border-bottom:1px solid var(--border-color);background:var(--bg-canvas)" },
+    h("div", { class: "filter-group" }, btn("Hoàn tác", () => undoStep(), "gUndo"), btn("Làm lại", () => redoStep(), "gRedo"),
+      h("span", { class: "note", style: "margin-left:6px" }, "Đặt màu vùng chọn:"),
+      btn("Tự động", () => setKind(undefined), "kAuto"), btn("Không rảnh", () => setKind("na"), "kNa"), btn("Giữ chỗ", () => setKind("res"), "kRes")), status);
+  const actions = dlg ? h("div", { class: "actions" },
+    h("button", { class: "btn btn-secondary", id: "skdImportBtn", type: "button", onclick: () => openScheduleImport({ db, h, dlg, reload }) }, "Nhập lịch từ Excel"),
+    h("button", { class: "btn btn-secondary", id: "rcBtn", type: "button", onclick: () => openRcTools({ db, h, dlg }) }, "RC và học bù"),
+    h("button", { class: "btn btn-primary", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "✓ Tạo buổi học từ lịch")) : null;
+  main.append(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, tabs), actions),
+    h("div", { class: "card" }, toolbar,
+      h("div", { style: "padding:10px 16px;border-bottom:1px solid var(--border-color);display:flex;gap:8px;align-items:center;flex-wrap:wrap", class: "note" },
+        h("span", {}, "Lịch lặp hằng tuần, giờ Việt Nam. Màu ô:"), h("span", { class: "pill pill-blue" }, "Chính khóa ESL"), h("span", { class: "pill pill-rose" }, "IELTS"), h("span", { class: "pill pill-rose", style: "background:#7f1d1d;color:#fff;border-color:#7f1d1d" }, "Không rảnh"), h("span", { class: "pill pill-amber" }, "Giữ chỗ")),
+      wrapper), datalist,
     h("p", { class: "note" }, "Cách dùng: bấm ô rồi gõ tên để sửa (Enter xuống dòng, Tab sang phải). Giữ Shift hoặc kéo chuột để chọn vùng. Ctrl+C/Ctrl+V sao chép được cả từ Google Sheets. Kéo chấm vuông ở góc vùng chọn để điền lặp. Delete để xóa, Ctrl+Z để hoàn tác. Nhiều học viên trong một ô (lớp nhóm): cách nhau bằng dấu phẩy. Ô viền đỏ = học viên bị xếp trùng giờ ở giáo viên khác."));
 
   // ---------- luu ----------

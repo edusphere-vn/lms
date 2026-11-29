@@ -1,7 +1,7 @@
 // Cổng giáo viên theo file mẫu: Tổng quan, Lịch dạy (lưới chỉ xem), Báo cáo tuần, Lương, Tài liệu, Thông báo; hồ sơ lớp mở thành một trang riêng.
 import { collection, getDocs, getDoc, doc, query, where, updateDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { DAYS, normName, splitNames, slotsForName } from "./grid-core.js";
-import { mountAppShell } from "./appshell.js";
+import { mountAppShell, todayChip } from "./appshell.js";
 import { renderGridView } from "./grid-view.js";
 import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderMaterials } from "./materials-view.js";
@@ -14,6 +14,7 @@ import { h, dm, dmy, iso, endTime, vnd, pill, toast, downloadText, csvCell, safe
 const mondayOf = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 const docs = async (q) => (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
 const STAT_PILL = { Present: ["Có mặt", "emerald"], Absent: ["Vắng", "amber"], Cancelled: ["Hủy", "rose"], mixed: ["Hỗn hợp", "indigo"], "": ["Chưa điểm danh", "slate"] };
+const DSHORT = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 const dayShort = (d) => (d === 6 ? "CN" : "T" + (d + 2));
 
 export async function startTeacher({ db, profile, root, user, onSignOut }) {
@@ -114,15 +115,37 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
         })) : h("p", { class: "note" }, "Chưa có học viên nào được gán cho bạn.")));
   }
 
-  // ---- Lịch dạy (lưới chỉ xem, bấm tên học viên mở hồ sơ lớp) ----
+  // ---- Lịch dạy: mặc định xem theo tuần dạng thẻ như file mẫu (từ các buổi học đã tạo); có thể chuyển sang lưới cố định 30 phút do admin xếp ----
+  let schedWeek = mondayOf(new Date()), schedMode = "week";
   function schedulePage(el) {
-    const hint = h("p", { class: "note", id: "gridHint" }, "Giờ Việt Nam. Bấm vào tên học viên trên lịch để mở hồ sơ lớp (General, RC1-n) và nhập báo cáo. Lịch do admin sắp xếp, bạn chỉ xem.");
+    const hint = h("p", { class: "note", id: "gridHint", style: "margin:0" }, "Giờ Việt Nam. Bấm vào tên học viên trên lịch để mở hồ sơ lớp (General, RC1-n) và nhập báo cáo. Lịch do admin sắp xếp, bạn chỉ xem.");
     const pick = (text) => {
       const byName = new Map(Object.keys(students).map((sc) => [normName(nameOf(sc)), sc])), scs = splitNames(text).map((n) => byName.get(normName(n))).filter(Boolean);
       if (!scs.length) { hint.textContent = `Không tìm thấy học viên "${text}" trong danh sách của bạn. Nhờ admin kiểm tra lại tên trên lịch.`; hint.className = "msg err"; return; }
       hint.className = "note"; openProfile([...new Set(scs)]);
     };
-    el.replaceChildren(h("div", { class: "card" }, h("div", { class: "card-header" }, h("h3", { class: "card-title" }, "Lịch dạy cố định hằng tuần")), h("div", { class: "card-body" }, hint, renderGridView(cells, { h, onPick: pick }))));
+    const weekOpts = () => { const base = mondayOf(new Date()); return Array.from({ length: 13 }, (_, i) => { const m = new Date(base); m.setDate(m.getDate() + (i - 8) * 7); const e = new Date(m); e.setDate(e.getDate() + 6); const rel = i === 8 ? "Tuần này" : i === 7 ? "Tuần trước" : i === 9 ? "Tuần sau" : "Tuần"; return [iso(m), `${rel}: ${dm(iso(m))} - ${dm(iso(e))}/${e.getFullYear()}`]; }); };
+    const wsel = h("select", { class: "input-control", id: "schedWeek", style: "width:auto", onchange: () => { schedWeek = new Date(wsel.value + "T00:00:00"); paint(); } }, weekOpts().map(([v, l]) => h("option", { value: v, selected: v === iso(schedWeek) }, l)));
+    const seg = (mode, label, id) => h("button", { type: "button", id, class: "btn btn-xs " + (schedMode === mode ? "btn-primary" : "btn-secondary"), onclick: () => { schedMode = mode; schedulePage(el); } }, label);
+    const body = h("div", {});
+    function paint() {
+      if (schedMode === "fixed") { body.replaceChildren(h("div", { class: "card" }, h("div", { class: "grid-caption" }, hint, h("span", { class: "mono" }, "Lưới cố định · 30 phút")), h("div", { class: "card-body" }, renderGridView(cells, { h, onPick: pick })))); return; }
+      const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(schedWeek); d.setDate(d.getDate() + i); return iso(d); });
+      const inWeek = sessions.filter((x) => x.date >= days[0] && x.date <= days[6]);
+      const times = [...new Set(inWeek.map((x) => x.time || "—"))].sort();
+      const card = (x) => { const sc = x.scs[0], r = rcOf(x, sc);
+        return h("button", { type: "button", class: "slot-card" + (x.makeupOf ? " makeup" : ""), "data-slot": x.id, title: x.scs.map(nameOf).join(", "), onclick: () => openProfile(x.scs, x.id) },
+          h("div", { class: "sc-name" }, x.scs.map(nameOf).join(", ")), h("div", { class: "sc-sub" }, [courseOf[sc]?.courseId, `${x.minutes || 25} phút`].filter(Boolean).join(" · ")),
+          h("div", { class: "sc-rc" }, x.makeupOf ? "Học bù" : r ? `RC #${r.no} · ${r.seq}/10` : (STAT_PILL[sessionStatus(x)] || STAT_PILL[""])[0])); };
+      body.replaceChildren(h("div", { class: "card" }, h("div", { class: "grid-caption" }, h("span", {}, h("b", { style: "color:var(--text-primary)" }, "Lưới lịch dạy · Chế độ chỉ xem · Đồng bộ từ Admin"), " — Bấm vào tên học viên để mở Hồ sơ lớp."), h("span", { class: "mono" }, "Read-only Grid")),
+        inWeek.length ? h("div", { class: "week-grid-wrap" }, h("table", { class: "week-grid", id: "weekGrid" },
+          h("thead", {}, h("tr", {}, h("th", { style: "width:92px" }, "Khung giờ"), days.map((d, i) => h("th", { class: d === today ? "today" : "" }, `${DSHORT[i]} `, h("span", { class: "mono" }, `(${dm(d)})`))))),
+          h("tbody", {}, times.map((t) => h("tr", {}, h("td", { class: "time" }, t), days.map((d) => h("td", { class: "slot" }, inWeek.filter((x) => x.date === d && (x.time || "—") === t).map(card))))))))
+          : h("div", { class: "card-body empty" }, h("p", { class: "note" }, "Tuần này chưa có buổi học nào được tạo. Xem ", h("button", { type: "button", class: "linkbtn", onclick: () => { schedMode = "fixed"; schedulePage(el); } }, "lưới lịch cố định"), " do admin xếp."))));
+    }
+    el.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, schedMode === "week" ? wsel : null, seg("week", "Theo tuần", "viewWeek"), seg("fixed", "Lưới cố định 30 phút", "viewFixed")),
+      h("div", { class: "actions" }, h("span", { class: "pill pill-blue" }, "Lớp cố định (tính RC)"), h("span", { class: "pill pill-amber" }, "Học bù (0 RC)"))), body);
+    paint();
   }
 
   // ---- Báo cáo tuần ----
@@ -130,27 +153,36 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
   let week = /^\d{4}-\d{2}-\d{2}$/.test(q || "") ? mondayOf(new Date(Number(q.slice(0, 4)), Number(q.slice(5, 7)) - 1, Number(q.slice(8)))) : mondayOf(new Date());
   function reportPage(el) {
     const box = h("div", { id: "weeklyReports" }), fsearch = h("input", { type: "search", id: "tSearch", class: "input-control", placeholder: "Tìm học viên...", style: "width:200px", oninput: () => paint() });
-    const fstat = h("select", { id: "tStatus", style: "width:auto", onchange: () => paint() }, [["", "Mọi buổi"], ["todo", "Chưa báo cáo"], ["done", "Đã báo cáo"], ["unmarked", "Chưa điểm danh"], ["Present", "Có mặt"], ["Absent", "Vắng"], ["makeup", "Học bù"]].map(([v, l]) => h("option", { value: v }, l)));
-    const count = h("span", { class: "note", id: "weekCount" }), label = h("strong", { id: "weekLabel" });
-    const bar = h("div", { class: "toolbar-row" }, h("div", { class: "filter-group" }, h("button", { class: "btn btn-secondary btn-xs", id: "prevWeek", type: "button", onclick: () => { week.setDate(week.getDate() - 7); paint(); } }, "← Tuần trước"), label,
-      h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => { week = mondayOf(new Date()); paint(); } }, "Tuần này"), h("button", { class: "btn btn-secondary btn-xs", id: "nextWeek", type: "button", onclick: () => { week.setDate(week.getDate() + 7); paint(); } }, "Tuần sau →"), fsearch, fstat), count);
+    const fstat = h("select", { id: "tStatus", class: "input-control", onchange: () => paint() }, [["", "Tất cả trạng thái"], ["todo", "Chưa báo cáo"], ["done", "Đã báo cáo"], ["unmarked", "Chưa điểm danh"], ["Present", "Có mặt"], ["Absent", "Vắng"], ["makeup", "Học bù"]].map(([v, l]) => h("option", { value: v }, l)));
+    const count = h("span", { class: "pill pill-slate mono", id: "weekCount" }), label = h("strong", { id: "weekLabel", class: "mono", style: "font-size:12.5px" });
+    const bar = h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, h("span", { style: "display:inline-flex;gap:8px;align-items:center;flex-wrap:nowrap" }, h("button", { class: "btn btn-secondary btn-xs", id: "prevWeek", type: "button", title: "Tuần trước", onclick: () => { week.setDate(week.getDate() - 7); paint(); } }, "←"), label,
+      h("button", { class: "btn btn-secondary btn-xs", id: "nextWeek", type: "button", title: "Tuần sau", onclick: () => { week.setDate(week.getDate() + 7); paint(); } }, "→"), h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => { week = mondayOf(new Date()); paint(); } }, "Tuần này")), fsearch, fstat), count);
+    // một thẻ cho mỗi buổi: điểm danh + 3 ô báo cáo (Progress, Academic Performance, Class Participation) lưu ngay; "Báo cáo chi tiết" mở hồ sơ lớp
+    const card = (s) => {
+      const r = rcOf(s, s.scs[0]), single = s.scs.length === 1 && !s.locked, msg = h("span", { class: "note" });
+      const inp = (key, label, ph) => h("div", {}, h("label", {}, label), h("input", { type: "text", class: "input-control", "data-f": key, value: s[key] || "", placeholder: ph, disabled: !single }));
+      const el2 = h("div", { class: "report-card srow" + (s.reportedAt ? " done" : ""), "data-id": s.id },
+        h("div", { class: "report-card-head" }, h("span", { class: "date-chip" }, `${dmy(s.date)} · ${s.time ? `${s.time}-${endTime(s.time, s.minutes || 25)}` : "Chưa rõ giờ"}`),
+          s.scs.map((sc) => h("button", { type: "button", class: "name-link", style: "font-size:14.5px", onclick: () => openProfile(s.scs, s.id) }, nameOf(sc))),
+          r ? pill(`RC #${r.no} · ${r.seq}/10`, r.seq >= 10 ? "emerald" : "blue", "mono") : null, s.makeupOf ? pill("Học bù (0 RC)", "amber") : null, s.locked ? h("span", { class: "tag" }, "Đã chốt lương") : null,
+          s.reportedAt ? pill("Đã báo cáo", "emerald") : pill("Chưa báo cáo", "amber"),
+          h("div", { class: "att" }, h("span", {}, "Điểm danh:"), attSelect(s))),
+        h("div", { class: "report-fields" }, inp("topic", "Progress (giáo trình / chủ đề)", "Ví dụ: OXFORD DISCOVERY 1"), inp("lesson", "Academic Performance (bài học)", "Nội dung bài học, từ vựng, ngữ pháp"), inp("feedback", "Class Participation (nhận xét)", "Nhận xét tiến bộ và lỗi cần sửa..."),
+          h("div", { style: "display:flex;gap:6px" }, single ? h("button", { class: "btn btn-primary", type: "button", "data-quicksave": s.id, onclick: async (e) => {
+            const b = e.currentTarget; b.disabled = true; msg.className = "note"; msg.textContent = "Đang lưu...";
+            const data = { reportedAt: Date.now() }; for (const f of ["topic", "lesson", "feedback"]) data[f] = el2.querySelector(`[data-f=${f}]`).value.trim();
+            try { await updateDoc(doc(db, "sessions", s.id), data); Object.assign(s, data); toast("Đã lưu báo cáo buổi " + dm(s.date)); refreshBadges(); paint(); }
+            catch (err) { msg.className = "msg err"; msg.textContent = "Không lưu được: " + (err.code || err.message); b.disabled = false; } } }, "Lưu") : null,
+            h("button", { class: "btn btn-secondary", type: "button", title: "Mở hồ sơ lớp để báo cáo đầy đủ", onclick: () => openProfile(s.scs, s.id) }, "Báo cáo chi tiết"))), msg);
+      return el2;
+    };
     function paint() {
       const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(week); d.setDate(d.getDate() + i); return iso(d); }), fq = normName(fsearch.value);
       const inWeek = sessions.filter((s) => s.date >= days[0] && s.date <= days[6]);
       const ok = (s) => { const v = fstat.value, st = sessionStatus(s); return !v || (v === "done" ? !!s.reportedAt : v === "todo" ? !s.reportedAt : v === "unmarked" ? st === "" : v === "makeup" ? !!s.makeupOf : st === v); };
-      const shown = inWeek.filter((s) => (!fq || normName(s.scs.map(nameOf).join(" ") + " " + s.scs.join(" ")).includes(fq)) && ok(s));
-      label.textContent = `${dm(days[0])} - ${dm(days[6])}/${days[6].slice(0, 4)}`; count.textContent = `${inWeek.length} buổi, đã báo cáo ${inWeek.filter((s) => s.reportedAt).length}`;
-      box.replaceChildren(...(shown.length ? days.map((d, i) => {
-        const list = shown.filter((s) => s.date === d).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
-        return list.length ? h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "card-header" }, h("h3", { class: "card-title" }, `${DAYS[i]}, ${dm(d)}`), pill(`${list.length} buổi`, "slate", "mono")),
-          h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("tbody", {}, list.map((s) => { const r = rcOf(s, s.scs[0]);
-            return h("tr", { class: "srow", "data-id": s.id },
-              h("td", { class: "mono", style: "font-weight:600;width:130px" }, s.time ? `${s.time}-${endTime(s.time, s.minutes || 25)}` : "Chưa rõ giờ", h("div", { class: "note" }, `${s.minutes || 25} phút`)),
-              h("td", {}, h("button", { type: "button", class: "linkbtn", onclick: () => openProfile(s.scs, s.id) }, s.scs.map(nameOf).join(", ")), h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin-top:2px" }, s.scs.map((sc) => courseOf[sc]?.courseId ? pill(courseOf[sc].courseId, "slate") : null), r ? h("span", { class: "tag rc" }, `RC${r.no} · buổi ${r.seq}`) : null, s.makeupOf ? h("span", { class: "tag" }, "Học bù") : null)),
-              h("td", {}, attSelect(s)), h("td", {}, s.reportedAt ? pill("Đã báo cáo", "emerald") : pill("Chưa báo cáo", "amber")),
-              h("td", { style: "text-align:right" }, h("button", { class: "btn btn-soft btn-xs", type: "button", onclick: () => openProfile(s.scs, s.id) }, "Báo cáo")));
-          }))))) : null;
-      }).filter(Boolean) : [h("p", { class: "empty note" }, "Không có buổi học nào trong tuần này.")]));
+      const shown = inWeek.filter((s) => (!fq || normName(s.scs.map(nameOf).join(" ") + " " + s.scs.join(" ")).includes(fq)) && ok(s)).sort((a, b) => (b.date + (b.time || "")).localeCompare(a.date + (a.time || "")));
+      label.textContent = `${dm(days[0])} - ${dm(days[6])}/${days[6].slice(0, 4)}`; count.textContent = `${inWeek.length} buổi học, đã báo cáo ${inWeek.filter((s) => s.reportedAt).length}`;
+      box.replaceChildren(...(shown.length ? shown.map(card) : [h("div", { class: "card empty" }, h("p", { class: "note", style: "margin:0" }, inWeek.length ? "Không có buổi nào khớp bộ lọc." : "Không có buổi học nào trong tuần này."))]));
     }
     ctx.onChange = () => { refreshBadges(); if (el.classList.contains("active")) paint(); };
     el.replaceChildren(bar, box); paint();
@@ -173,7 +205,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
             h("tfoot", {}, allow ? h("tr", {}, h("td", { colspan: "6" }, "Phụ cấp"), h("td", { style: "text-align:right" }, allow.toLocaleString("vi-VN"))) : null, h("tr", {}, h("td", { colspan: "6" }, h("strong", {}, "Tổng")), h("td", { style: "text-align:right" }, h("strong", {}, (p.total + allow).toLocaleString("vi-VN"))))))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "Tháng này chưa có buổi học nào."))));
     }
     const csv = () => downloadText(`luong-${cur.ym}.csv`, [["Ngày", "Giờ", "Học viên", "Phút", "Trạng thái", "Lương"].map(csvCell).join(",")].concat(cur.p.lines.map((l) => [l.date, l.time, l.scs.map(nameOf).join("+"), l.minutes, l.status || "Chưa điểm danh", l.amount].map(csvCell).join(",")), [["", "", "", "", "Phụ cấp", cur.allow], ["", "", "", "", "Tổng", cur.p.total + cur.allow]].map((r) => r.map(csvCell).join(","))).join("\n"));
-    el.replaceChildren(h("div", { class: "toolbar-row" }, h("div", { class: "filter-group" }, mon, status), h("button", { class: "btn btn-secondary btn-xs", id: "payCsv", type: "button", onclick: csv }, "Xuất bảng kê CSV")), out); paint();
+    el.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, mon, status), h("button", { class: "btn btn-secondary", id: "payCsv", type: "button", onclick: csv }, "Xuất bảng kê CSV")), out); paint();
   }
 
   // ---- Hồ sơ lớp (trang riêng, mở từ lịch, thẻ học viên, báo cáo tuần) ----
@@ -183,17 +215,19 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
     mountDossier(ctx, prof.scs, el, { head: true, focusId: prof.focus, closeLabel: "← Quay lại", onClose: () => shell.show(back) });
   }
 
+  const myCourses = [...new Set(Object.keys(students).map((sc) => courseOf[sc]?.courseId).filter(Boolean))];
   shell = mountAppShell({
-    root, brandSub: "Cổng giáo viên", identity: { portal: "Giáo viên", name: me.name, sub: "Giáo viên", who: "Giáo viên" }, onSignOut, initial: q ? "report" : "dashboard",
-    groups: [{ label: "Giảng dạy", items: [
-      { key: "dashboard", label: "Tổng quan", title: `Xin chào, ${me.name}`, refresh: true, render: (el) => dashboardPage(el) },
-      { key: "schedule", label: "Lịch dạy", title: "Lịch dạy cố định hằng tuần", render: (el) => schedulePage(el) },
-      { key: "report", label: "Báo cáo tuần", title: "Báo cáo và điểm danh theo tuần", refresh: true, render: (el) => reportPage(el) },
-      { key: "profile", label: "Hồ sơ lớp", title: "Hồ sơ lớp", hidden: true, navAs: () => (prof.back === "profile" ? "dashboard" : prof.back), refresh: true, render: (el) => profilePage(el) } ] },
-    { label: "Tài chính và tài liệu", items: [
-      { key: "payroll", label: "Tính lương", title: "Lương tạm tính", refresh: true, render: (el) => payrollPage(el) },
-      { key: "materials", label: "Tài liệu", title: "Tài liệu giảng dạy", render: (el) => renderMaterials(el, materials) },
-      { key: "notices", label: "Thông báo", title: "Thông báo", render: (el) => renderNoticeFeed(el, { db, uid, role: "teacher", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
+    root, brandSub: "Teacher Workspace · LMS 1-1", theme: "blue", identity: { portal: "Cổng Giáo viên", name: me.name, sub: `${myCourses.slice(0, 2).join(" & ") || "Giáo viên"} · 1-on-1`, who: "Giáo viên" }, onSignOut, initial: q ? "report" : "dashboard",
+    topRight: (api) => [todayChip(), h("button", { class: "btn btn-primary btn-xs", type: "button", onclick: () => api.show("report") }, "+ Nhập báo cáo tuần")],
+    groups: [{ label: "Không gian giảng dạy", items: [
+      { key: "dashboard", label: "Tổng quan", title: "Tổng quan giảng dạy", icon: "grid", refresh: true, render: (el) => dashboardPage(el) },
+      { key: "schedule", label: "Lịch dạy", title: "Lịch dạy hàng tuần", icon: "table", render: (el) => schedulePage(el) },
+      { key: "report", label: "Báo cáo tuần", title: "Báo cáo tuần & Điểm danh", icon: "check", refresh: true, render: (el) => reportPage(el) },
+      { key: "profile", label: "Hồ sơ lớp", title: "Hồ sơ lớp học 1-1", hidden: true, navAs: () => (prof.back === "profile" ? "dashboard" : prof.back), refresh: true, render: (el) => profilePage(el) },
+      { key: "payroll", label: "Tính lương", title: "Tính lương & Bảng kê buổi dạy", icon: "dollar", refresh: true, render: (el) => payrollPage(el) } ] },
+    { label: "Tài nguyên & Tin tức", items: [
+      { key: "materials", label: "Tài liệu", title: "Thư viện tài liệu giảng dạy", icon: "book", render: (el) => renderMaterials(el, materials) },
+      { key: "notices", label: "Thông báo", title: "Thông báo & Nhắc việc", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid, role: "teacher", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });
   refreshBadges(); shell.setBadge("notices", unreadOf(notices));
   return shell;

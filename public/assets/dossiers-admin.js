@@ -26,7 +26,8 @@ export async function renderDossiers(main, { db, alive = () => true, setBadge = 
     const [sessions, evaluations] = await Promise.all([docs(query(collection(db, "sessions"), where("scs", "array-contains", sc))), docs(query(collection(db, "evaluations"), where("sc", "==", sc)))]);
     if (!alive()) return;
     const box = h("div", {});
-    main.replaceChildren(h("div", { class: "bar" }, h("h2", {}, "Hồ sơ học viên")), box);
+    const pick = h("select", { class: "input-control", id: "dsPick", style: "width:auto;min-width:240px", onchange: () => open(pick.value) }, students.map((x) => h("option", { value: x.id, selected: x.id === sc }, `${x.fullName || x.id} (${x.id}${courseOf[x.id]?.courseId ? " · " + courseOf[x.id].courseId : ""})`)));
+    main.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: back }, "← Danh sách"), h("b", { style: "margin-left:6px" }, "Đang xem hồ sơ:"), pick)), box);
     mountDossier({ db, user: auth.currentUser, role: "admin", students: byId, sessions, courseOf: { ...courseOf }, evaluations, teachers, onChange: () => {} }, [sc], box, { head: true, closeLabel: "← Danh sách", onClose: back });
   };
   const back = async () => { wanted = null; main.replaceChildren(); await renderDossiers(main, { db, alive, setBadge }); };
@@ -34,7 +35,7 @@ export async function renderDossiers(main, { db, alive = () => true, setBadge = 
   const qbox = h("div", { class: "card", id: "evalQueue" });
   const paintQueue = () => {
     setBadge("dossiers", queue.length);
-    qbox.replaceChildren(h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, `Đánh giá chờ duyệt (${queue.length})`), h("p", { class: "card-subtitle" }, "Giáo viên đã gửi, duyệt xong học viên và agency mới thấy"))),
+    qbox.replaceChildren(h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, "Đánh giá chờ duyệt (RC Evaluation)"), h("div", { class: "card-desc" }, "Giáo viên đã nộp sau khi đủ 10 buổi RC. Duyệt để học viên và agency xem.")), pill(`${queue.length} chờ duyệt`, queue.length ? "amber" : "slate")),
       h("div", { class: "card-body action-list" }, queue.length ? queue.sort((a, b) => (a.date || "").localeCompare(b.date || "")).map((e) => h("div", { class: "eval-pending-card", "data-eval": e.id },
         h("div", { style: "display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center" }, h("div", {}, h("a", { class: "link-entity", href: "#", onclick: (ev) => { ev.preventDefault(); open(e.sc); } }, byId[e.sc]?.fullName || e.sc),
           h("span", { class: "note", style: "margin-left:8px" }, `${e.kind || kindOf(e.rcNo)} · ${dmy(e.date)} · ${teachers[e.teacherId] || e.teacherId || ""}`)), pill(`${e.total ?? ""}${e.level ? " · " + e.level : ""}`, "amber")),
@@ -44,20 +45,26 @@ export async function renderDossiers(main, { db, alive = () => true, setBadge = 
 
   const search = h("input", { type: "search", id: "dsSearch", class: "input-control", placeholder: "Tên hoặc mã học viên", style: "width:240px" });
   const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort();
-  const sel = (id, label, opts) => h("select", { id, style: "width:auto" }, h("option", { value: "" }, label), opts.map(([v, l]) => h("option", { value: v }, l)));
+  const sel = (id, label, opts) => h("select", { id, class: "input-control" }, h("option", { value: "" }, label), opts.map(([v, l]) => h("option", { value: v }, l)));
   const tsel = sel("dsTeacher", "Mọi giáo viên", Object.entries(teachers).sort((a, b) => a[1].localeCompare(b[1]))), csel = sel("dsCourse", "Mọi khóa", uniq(enrolls.map((e) => e.courseId)).map((c) => [c, c])), asel = sel("dsAgency", "Mọi agency", uniq(students.map((s) => s.agencyId)).map((a) => [a, a]));
-  const count = h("span", { class: "note", id: "dsCount" }), tbody = h("tbody", {});
+  const count = h("span", { class: "pill pill-slate", id: "dsCount" }), tbody = h("tbody", {});
   const paint = () => {
     const q = normName(search.value), rows = students.filter((s) => (!q || normName(`${s.fullName || ""} ${s.id}`).includes(q)) && (!tsel.value || (s.teacherIds || []).includes(tsel.value)) && (!csel.value || courseOf[s.id]?.courseId === csel.value) && (!asel.value || s.agencyId === asel.value));
     count.textContent = `${rows.length}/${students.length} học viên`;
-    if (!rows.length) { tbody.replaceChildren(h("tr", {}, h("td", { colspan: "6", class: "note" }, "Không có học viên nào."))); return; }
-    tbody.replaceChildren(...rows.slice(0, 300).map((s) => h("tr", { "data-sc": s.id }, h("td", {}, h("button", { type: "button", class: "linkbtn", onclick: () => open(s.id) }, s.fullName || s.id)), h("td", {}, s.id), h("td", {}, courseOf[s.id]?.courseId || ""), h("td", {}, (s.teacherIds || []).map((t) => teachers[t] || t).join(", ")), h("td", {}, s.agencyId || ""),
-      h("td", { class: "act" }, h("button", { class: "btn btn-soft btn-xs", type: "button", "data-open": s.id, onclick: () => open(s.id) }, "Mở hồ sơ")))));
+    if (!rows.length) { tbody.replaceChildren(h("tr", {}, h("td", { colspan: "5", class: "table-empty" }, "Không có học viên nào."))); return; }
+    tbody.replaceChildren(...rows.slice(0, 300).map((s) => h("tr", { "data-sc": s.id },
+      h("td", {}, h("button", { type: "button", class: "name-link", onclick: () => open(s.id) }, s.fullName || s.id), h("div", { class: "cell-sub mono" }, s.id)),
+      h("td", {}, courseOf[s.id]?.courseId ? pill(courseOf[s.id].courseId, "blue") : "—"),
+      h("td", {}, (s.teacherIds || []).map((t) => teachers[t] || t).join(", ") || "—"), h("td", {}, s.agencyId || "—"),
+      h("td", { class: "actions-cell" }, h("button", { class: "btn btn-soft btn-xs", type: "button", "data-open": s.id, onclick: () => open(s.id) }, "Mở hồ sơ")))));
   };
   for (const el of [tsel, csel, asel]) el.onchange = paint; search.oninput = paint;
-  main.replaceChildren(h("div", { class: "bar" }, h("h2", {}, "Hồ sơ học viên"), count), qbox,
-    h("div", { class: "card" }, h("div", { class: "toolbar-row", style: "padding:14px 16px" }, h("div", { class: "filter-group" }, search, tsel, csel, asel)),
-      h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Học viên", "Mã", "Khóa", "Giáo viên", "Agency", ""].map((t) => h("th", {}, t)))), tbody))));
+  const quick = h("select", { class: "input-control", style: "width:auto;min-width:220px", onchange: () => quick.value && open(quick.value) }, h("option", { value: "" }, "Mở nhanh hồ sơ..."), students.map((x) => h("option", { value: x.id }, `${x.fullName || x.id} (${x.id})`)));
+  main.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, tsel, csel, asel), h("div", { class: "actions" }, quick)),
+    h("div", { class: "overview-split", style: "grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start" },
+      h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, "Danh sách hồ sơ học viên"), h("div", { class: "card-desc" }, "Bấm tên học viên để mở Hồ sơ lớp: General, RC 1-n và Evaluation")), count),
+        h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Học viên", "Khóa", "Giáo viên", "Agency", ""].map((t) => h("th", {}, t)))), tbody))),
+      qbox));
   paintQueue(); paint();
   if (wanted) { const sc = wanted; wanted = null; await open(sc); }
 }

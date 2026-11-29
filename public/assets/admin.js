@@ -12,7 +12,7 @@ import { renderDashboard } from "./dashboard-admin.js";
 import { renderTuition } from "./tuition-admin.js";
 import { slotsForName, DAYS, normName } from "./grid-core.js";
 
-import { h, dmy, toast } from "./dom.js";
+import { h, dmy, toast, pill, safeUrl } from "./dom.js";
 import { mountAppShell } from "./appshell.js";
 const $ = (id) => document.getElementById(id);
 const dlg = $("dlg");
@@ -75,41 +75,83 @@ const display = (f, v) => {
   return v;
 };
 // Trang danh mục (giáo viên, học viên, agency, khóa học, tài liệu, thông báo): bảng có tìm kiếm, lọc, tài khoản; bấm tên để mở hồ sơ hoặc ngăn kéo danh sách học viên
+// Cột hiển thị trong bảng của từng danh mục (giống file mẫu: cột tên in đậm kèm dòng phụ, nhãn trạng thái dạng pill)
+const STATUS_PILL = { Active: ["Đang hoạt động", "emerald"], Hold: ["Tạm hoãn", "amber"], Inactive: ["Ngưng", "slate"] };
+const statusPill = (v) => { const [t, k] = STATUS_PILL[v] || [v || "Đang hoạt động", v ? "slate" : "emerald"]; return pill(t, k); };
+const SHIFT = { morning: "Sáng", afternoon: "Chiều tối", evening: "Chỉ tối", mixed: "Linh hoạt" };
+const money = (n) => (n ? Number(n).toLocaleString("vi-VN") : "—");
+const LIST = {
+  teachers: { head: "Danh sách Giáo viên 1-1", desc: "Bấm vào tên giáo viên để xem danh sách học viên đang phụ trách", unit: "giáo viên", cols: [
+    ["Giáo viên", (r, ent) => [nameLink(ent, r, r.name || r.teacherId), h("div", { class: "cell-sub" }, r.teacherId)]],
+    ["Tài khoản đăng nhập", (r, ent, acc) => acc ? h("span", { class: "mono" }, acc.username) : h("span", { class: "note" }, "Chưa có")],
+    ["Ca làm việc", (r) => r.shift ? pill(SHIFT[r.shift] || r.shift, "blue") : "—"],
+    ["Đơn giá 25p / 50p", (r) => h("span", { class: "mono" }, `${money(r.rate25)} / ${money(r.rate50)}`)],
+    ["Số HV phụ trách", (r, ent) => countPill(ent, r)],
+    ["Trạng thái", (r) => statusPill(r.status)] ] },
+  students: { head: "Danh sách Học viên 1-1", desc: "Bấm vào tên học viên để mở Hồ sơ lớp, báo cáo buổi và RC Evaluation", unit: "học viên", cols: [
+    ["Học viên", (r, ent, acc) => [nameLink(ent, r, r.fullName || r.sc), h("div", { class: "cell-sub" }, [r.sc, acc?.username].filter(Boolean).join(" · "), r.isNew ? " · " : "", r.isNew ? h("span", { class: "tag" }, "Mới / học thử") : null)]],
+    ["Giáo viên", (r) => (r.teacherIds || []).map(teacherName).join(", ") || "—"],
+    ["Agency", (r) => (cache.agencies || []).find((a) => a.agencyId === r.agencyId)?.name || r.agencyId || "—"],
+    ["Link Meet", (r) => r.meetLink ? h("a", { href: r.meetLink, target: "_blank", rel: "noopener", class: "pill pill-blue" }, "Mở link") : h("span", { class: "note" }, "Chưa có")],
+    ["Trạng thái", (r) => statusPill(r.status)] ] },
+  agencies: { head: "Danh sách Agency đối tác", desc: "Bấm vào tên agency để xem toàn bộ học viên do agency giới thiệu", unit: "agency", cols: [
+    ["Tên agency", (r, ent) => [nameLink(ent, r, r.name || r.agencyId), h("div", { class: "cell-sub" }, r.agencyId)]],
+    ["Liên hệ", (r) => r.contact || "—"],
+    ["Hoa hồng", (r) => pill(`${r.commissionRate ?? 15}%`, "amber", "mono")],
+    ["Số học viên", (r, ent) => countPill(ent, r)] ] },
+  courses: { head: "Danh sách Khóa học", desc: "Khóa học quyết định thang điểm Evaluation (CEFR 100 điểm hoặc IELTS band)", unit: "khóa", cols: [
+    ["Khóa học", (r) => [h("div", { class: "cell-main" }, r.name || r.courseId), h("div", { class: "cell-sub mono" }, r.courseId)]],
+    ["Thang điểm", (r) => pill(r.scale === "IELTS_BAND" ? "IELTS band" : "CEFR (100 điểm)", "blue")],
+    ["Trạng thái", (r) => statusPill(r.status)] ] },
+  materials: { head: "Kho Tài liệu giảng dạy", desc: "Giáo trình, slide, phiếu từ vựng và bài tập cho giáo viên và học viên", unit: "mục", cols: [
+    ["Tiêu đề", (r) => [h("div", { class: "cell-main" }, r.title || r.materialId), h("div", { class: "cell-sub" }, [r.materialId, r.level].filter(Boolean).join(" · "))]],
+    ["Phân loại", (r) => pill(r.type || "Tài liệu", "blue")],
+    ["Khóa học", (r) => (cache.courses || []).find((c) => c.courseId === r.courseId)?.name || r.courseId || "Mọi khóa"],
+    ["Trạng thái", (r) => r.forStudents ? pill("Học viên xem được", "emerald") : pill("Chỉ giáo viên", "slate")],
+    ["Link", (r) => safeUrl(r.url) ? h("a", { href: r.url, target: "_blank", rel: "noopener", class: "btn btn-secondary btn-xs" }, "Mở") : "—"] ] },
+  notices: { head: "Thông báo hệ thống", desc: "Thông báo gửi tới giáo viên, học viên và agency", unit: "mục", cols: [
+    ["Tiêu đề", (r) => [h("div", { class: "cell-main" }, r.title || r.noticeId), h("div", { class: "cell-sub", style: "max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, r.content || "")]],
+    ["Đối tượng", (r) => pill({ all: "Tất cả", teacher: "Giáo viên", student: "Học viên", agency: "Agency" }[r.target] || "Tất cả", "blue")],
+    ["Ngày đăng", (r) => r.createdAt ? dmy(new Date(r.createdAt.seconds ? r.createdAt.seconds * 1000 : r.createdAt).toISOString().slice(0, 10)) : "—"],
+    ["Trạng thái", (r) => r.active === false ? pill("Đã ẩn", "slate") : pill("Đang hiển thị", "emerald")] ] },
+};
+const nameLink = (ent, r, text) => h("button", { type: "button", class: "name-link", "data-drill": r[ent.id], title: ent.coll === "students" ? "Mở hồ sơ lớp" : "Xem học viên", onclick: () => openDrill(ent, r) }, text);
+const countPill = (ent, r) => h("button", { type: "button", class: "pill pill-blue", "data-count": r[ent.id], onclick: () => openDrill(ent, r) }, `${studentsOf(ent, r[ent.id]).length} học viên`);
+
+// Trang danh mục (giáo viên, học viên, agency, khóa học, tài liệu, thông báo): hàng tìm kiếm + lọc, thẻ chứa bảng; bấm tên để mở hồ sơ hoặc ngăn kéo danh sách học viên
 async function renderEntity(main, key, alive) {
-  const ent = ENTITIES[key];
+  const ent = ENTITIES[key], list = LIST[key];
   await Promise.all([load(ent.coll), ent.coll === "students" ? Promise.all([load("agencies"), load("teachers")]) : null, ["teachers", "agencies"].includes(ent.coll) ? load("students") : null, ent.coll === "materials" ? load("courses") : null, ent.account ? loadAccounts() : null]);
   if (!alive()) return;
+  if (["teachers", "students", "agencies"].includes(ent.coll)) shell.setBadge(ent.coll, cache[ent.coll].length);
   const cols = ent.fields.filter((f) => !f.hide);
   const rows = cache[ent.coll];
   // bo loc: o tim kiem (khong dau) + moi truong dang chon (select) la mot bo loc, rieng hoc vien co loc theo giao vien
-  const search = h("input", { type: "search", id: "tblSearch", placeholder: "Tìm theo tên, mã...", style: "width:220px" });
+  const search = h("input", { type: "search", id: "tblSearch", class: "input-control", placeholder: "Tìm kiếm theo tên, mã, tài khoản..." });
   const filters = cols.filter((f) => f.type === "select").map((f) => { const opts = (typeof f.options === "function" ? f.options() : f.options).filter(([v]) => v !== "");
-    return { f, el: h("select", { "data-filter": f.k, style: "width:auto" }, h("option", { value: "" }, `${f.label}: tất cả`), opts.map(([v, l]) => h("option", { value: v }, l))) }; });
-  const tfilter = ent.fields.some((f) => f.type === "teachers") ? h("select", { "data-filter": "teacherIds", style: "width:auto" }, h("option", { value: "" }, "Giáo viên: tất cả"), (cache.teachers || []).map((t) => h("option", { value: t.teacherId }, t.name || t.teacherId))) : null;
-  const tbody = h("tbody", {}), count = h("span", { class: "note", id: "tblCount" });
+    return { f, el: h("select", { "data-filter": f.k, class: "input-control" }, h("option", { value: "" }, `${f.label}: tất cả`), opts.map(([v, l]) => h("option", { value: v }, l))) }; });
+  const tfilter = ent.fields.some((f) => f.type === "teachers") ? h("select", { "data-filter": "teacherIds", class: "input-control" }, h("option", { value: "" }, "Giáo viên: tất cả"), (cache.teachers || []).map((t) => h("option", { value: t.teacherId }, t.name || t.teacherId))) : null;
+  const tbody = h("tbody", {}), count = h("span", { class: "pill pill-slate", id: "tblCount" });
   const paint = () => {
     const q = normName(search.value);
     const vis = rows.filter((r) => (!q || normName([r[ent.id], ...cols.map((f) => display(f, r[f.k])), accountFor(ent, r[ent.id])?.username].join(" ")).includes(q))
       && filters.every(({ f, el }) => !el.value || String(r[f.k] ?? "") === el.value) && (!tfilter || !tfilter.value || (r.teacherIds || []).includes(tfilter.value)));
-    count.textContent = vis.length === rows.length ? "" : `Hiện ${vis.length}/${rows.length}`;
-    tbody.replaceChildren(...vis.map((r) => {
+    count.textContent = vis.length === rows.length ? `${rows.length} ${list.unit}` : `Hiện ${vis.length}/${rows.length}`;
+    tbody.replaceChildren(...(vis.length ? vis.map((r) => {
       const acc = ent.account ? accountFor(ent, r[ent.id]) : null;
-      return h("tr", { "data-id": r[ent.id] }, cols.map((f) => h("td", {}, drillable(ent, f) ? h("button", { type: "button", class: "linkbtn", "data-drill": r[ent.id], title: ent.coll === "students" ? "Mở hồ sơ lớp" : "Xem học viên", onclick: () => openDrill(ent, r) }, display(f, r[f.k]) || r[ent.id]) : display(f, r[f.k]))),
-        countCol(ent) ? h("td", {}, h("button", { type: "button", class: "linkbtn", "data-count": r[ent.id], onclick: () => openDrill(ent, r) }, String(studentsOf(ent, r[ent.id]).length))) : null,
-        h("td", {}, ent.account ? (acc ? `${acc.username}` : "Chưa có") : ""),
-        h("td", { class: "act" }, h("button", { class: "s", onclick: () => openForm(ent, r) }, "Sửa"),
-          ent.account ? h("button", { class: "s", onclick: () => openAccount(ent, r, acc) }, acc ? "Đặt lại mật khẩu" : "Tạo tài khoản") : null,
-          h("button", { class: "s danger", "data-del": r[ent.id], onclick: () => openDelete(ent, r, acc) }, "Xóa")));
-    }));
+      return h("tr", { "data-id": r[ent.id] }, list.cols.map(([, cell]) => h("td", {}, cell(r, ent, acc))),
+        h("td", { class: "actions-cell" }, h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openForm(ent, r) }, "Sửa"),
+          ent.account ? h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openAccount(ent, r, acc) }, acc ? "Đặt lại mật khẩu" : "Tạo tài khoản") : null,
+          h("button", { class: "btn btn-danger-soft btn-xs", type: "button", "data-del": r[ent.id], onclick: () => openDelete(ent, r, acc) }, "Xóa")));
+    }) : [h("tr", {}, h("td", { colspan: list.cols.length + 1, class: "table-empty" }, rows.length ? "Không có kết quả phù hợp bộ lọc." : "Chưa có dữ liệu. Bấm nút thêm ở góc phải để tạo mục đầu tiên."))]));
   };
   search.oninput = paint; for (const { el } of filters) el.onchange = paint; if (tfilter) tfilter.onchange = paint;
   main.append(
-    h("div", { class: "bar" }, h("h2", {}, `${ent.title} (${rows.length})`), ent.coll === "students" ? h("button", { class: "s", id: "importBtn", onclick: () => openImport({ db, h, dlg, reload: render }) }, "Nhập từ file Excel/CSV") : null,
-      h("button", { class: "p", id: "add", onclick: () => openForm(ent) }, `+ Thêm ${ent.title.toLowerCase()}`)),
-    ...(rows.length === 0 ? [h("div", { class: "wrap empty" }, "Chưa có dữ liệu.")] : [
-      h("div", { class: "bar", style: "flex-wrap:wrap;gap:8px" }, search, filters.map((x) => x.el), tfilter, count),
-      h("div", { class: "wrap" }, h("table", {},
-        h("thead", {}, h("tr", {}, cols.map((f) => h("th", {}, f.label)), countCol(ent) ? h("th", {}, "Học viên") : null, h("th", {}, ent.account ? "Tài khoản" : ""), h("th", {}, ""))), tbody))]));
+    h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, filters.map((x) => x.el), tfilter),
+      h("div", { class: "actions" }, ent.coll === "students" ? h("button", { class: "btn btn-secondary", type: "button", id: "importBtn", onclick: () => openImport({ db, h, dlg, reload: render }) }, "Nhập từ Excel/CSV") : null,
+        h("button", { class: "btn btn-primary", type: "button", id: "add", onclick: () => openForm(ent) }, ent.account ? `+ Tạo tài khoản ${ent.title}` : ent.coll === "notices" ? "+ Tạo thông báo" : `+ Thêm ${ent.title.toLowerCase()}`))),
+    h("div", { class: "card", "data-entity": ent.title }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, list.head), h("div", { class: "card-desc" }, list.desc)), count),
+      h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, list.cols.map(([label]) => h("th", {}, label)), h("th", { class: "right" }, ent.account ? "Tài khoản" : "Thao tác"))), tbody))));
   paint();
 }
 
@@ -316,36 +358,35 @@ function openAccount(ent, row, acc) {
 }
 
 // ---------- cai dat: nap du lieu mac dinh ----------
-function renderSettings(main) {
-  const msg = h("div", { class: "msg", role: "status" });
-  main.append(h("div", { class: "bar" }, h("h2", {}, "Cài đặt")),
-    h("div", { class: "wrap", style: "padding:16px" },
-      h("p", {}, "Nạp cấu hình mặc định theo blueprint: 10 buổi/RC, đơn giá lương tạm thời, các khóa học và bảng quy đổi điểm CEFR/IELTS. Chỉ ghi những mục chưa có, không đè dữ liệu đã sửa."),
-      h("button", { class: "p", id: "seed", onclick: async (e) => {
-        e.target.disabled = true; msg.className = "msg"; msg.textContent = "Đang nạp...";
-        try { msg.className = "msg ok"; msg.textContent = `Đã thêm ${await seedDefaults()} mục mới.`; }
-        catch (err) { msg.className = "msg err"; msg.textContent = "Lỗi: " + (err.code || err.message); }
-        e.target.disabled = false; } }, "Nạp dữ liệu mặc định"), msg),
-    h("div", { class: "wrap", style: "padding:16px;margin-top:12px" },
-      h("p", {}, "Học viên không đọc được bảng giáo viên, nên tên giáo viên được lưu sẵn trong hồ sơ học viên (hiện ở cổng học viên và agency). Bấm nút này một lần để cập nhật cho toàn bộ học viên hiện có; về sau hệ thống tự cập nhật khi bạn sửa học viên hoặc đổi tên giáo viên."),
-      h("button", { class: "s", id: "backfillNames", onclick: async (e) => {
-        e.target.disabled = true; msg.className = "msg"; msg.textContent = "Đang cập nhật...";
-        try {
-          const [ts, ss] = await Promise.all([getDocs(collection(db, "teachers")), getDocs(collection(db, "students"))]), names = Object.fromEntries(ts.docs.map((d) => [d.id, d.data().name || d.id]));
-          await commitOps(ss.docs.map((d) => (b) => b.update(d.ref, { teacherNames: Object.fromEntries((d.data().teacherIds || []).map((t) => [t, names[t] || t])) })));
-          msg.className = "msg ok"; msg.textContent = `Đã cập nhật tên giáo viên cho ${ss.size} học viên.`;
-        } catch (err) { msg.className = "msg err"; msg.textContent = "Lỗi: " + (err.code || err.message); }
-        e.target.disabled = false; } }, "Cập nhật tên giáo viên cho học viên")),
-    h("div", { class: "wrap", style: "padding:16px;margin-top:12px" },
-      h("p", {}, "Tải về một file JSON chứa toàn bộ dữ liệu (học viên, gói học, buổi học, đánh giá, lịch...) để cất giữ. Không gồm mật khẩu. Sao lưu tự động mỗi đêm ra Google Sheet: xem docs/HUONG_DAN_SAO_LUU.md."),
-      h("button", { class: "s", id: "backupBtn", onclick: async (e) => {
-        e.target.disabled = true; msg.className = "msg"; msg.textContent = "Đang đọc dữ liệu...";
-        try {
-          const out = {}; for (const c of ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config"]) out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()]));
-          const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })), download: `lms-backup-${new Date().toISOString().slice(0, 10)}.json` }); document.body.append(a); a.click(); a.remove();
-          msg.className = "msg ok"; msg.textContent = "Đã tải bản sao lưu.";
-        } catch (err) { msg.className = "msg err"; msg.textContent = "Lỗi: " + (err.code || err.message); }
-        e.target.disabled = false; } }, "Tải bản sao lưu (JSON)")));
+// Trang Hệ thống: các thẻ Nhập báo cáo cũ, Nhập học viên, Sao lưu, Cấu hình mặc định, Tên giáo viên (bố cục như file mẫu)
+async function renderSystem(main, c) {
+  const msg = h("div", { class: "msg", role: "status" }), out = h("div", { style: "margin-top:18px" });
+  const sysCard = (title, desc, ...body) => h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, title), h("div", { class: "card-desc" }, desc))), h("div", { class: "card-body" }, ...body.filter(Boolean)));
+  const run = (fn) => async (e) => { const b = e.currentTarget; b.disabled = true; msg.className = "msg"; msg.textContent = "Đang xử lý..."; try { msg.className = "msg ok"; msg.textContent = await fn(); } catch (err) { msg.className = "msg err"; msg.textContent = "Lỗi: " + (err.code || err.message); } b.disabled = false; };
+  const repBody = h("div", {});
+  const grid = h("div", { class: "system-cards" },
+    sysCard("Nhập báo cáo cũ từ Google Drive", "Đồng bộ file nhận xét buổi học lưu trữ trước đó", repBody),
+    sysCard("Nhập học viên từ Excel / CSV", "Tạo hàng loạt hồ sơ học viên và tự động gán giáo viên",
+      h("div", { class: "dropzone" }, h("div", { style: "font-weight:700;margin-bottom:4px" }, "Chọn tệp .xlsx hoặc .csv"), h("div", { class: "note", style: "margin-bottom:10px" }, "Theo file SL-Going: mã SC, họ tên, giáo viên, agency, gói học"),
+        h("button", { class: "btn btn-secondary", id: "sysImportBtn", type: "button", onclick: () => openImport({ db, h, dlg, reload: render }) }, "Mở trình nhập học viên"))),
+    sysCard("Sao lưu toàn bộ dữ liệu (JSON)", "Xuất bản sao lưu đầy đủ lịch, buổi học, RC, lương và danh mục",
+      h("div", { class: "info-box" }, "Bao gồm: ", h("b", {}, "Giáo viên, Học viên, Agency, Gói học, Học phí, Lưới lịch, Tất cả buổi học, Evaluation, Phụ cấp và Cấu hình"), ". Không gồm mật khẩu."),
+      h("button", { class: "btn btn-primary", id: "backupBtn", type: "button", style: "width:100%", onclick: run(async () => {
+        const out = {}; for (const c of ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config"]) out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()]));
+        const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })), download: `lms-backup-${new Date().toISOString().slice(0, 10)}.json` }); document.body.append(a); a.click(); a.remove();
+        return "Đã tải bản sao lưu."; }) }, "Tải xuống bản sao lưu JSON"),
+      h("p", { class: "note" }, "Sao lưu tự động mỗi đêm ra Google Sheet: xem docs/HUONG_DAN_SAO_LUU.md.")),
+    sysCard("Cấu hình mặc định", "10 buổi/RC, đơn giá lương tạm thời, khóa học, bảng quy đổi CEFR/IELTS",
+      h("p", { class: "note" }, "Chỉ ghi những mục chưa có, không đè dữ liệu đã sửa."),
+      h("button", { class: "btn btn-secondary", id: "seed", type: "button", onclick: run(async () => `Đã thêm ${await seedDefaults()} mục mới.`) }, "Nạp dữ liệu mặc định")),
+    sysCard("Tên giáo viên cho học viên", "Học viên và agency thấy tên giáo viên phụ trách",
+      h("p", { class: "note" }, "Bấm một lần để cập nhật cho toàn bộ học viên hiện có. Về sau hệ thống tự cập nhật khi bạn sửa học viên hoặc đổi tên giáo viên."),
+      h("button", { class: "btn btn-secondary", id: "backfillNames", type: "button", onclick: run(async () => {
+        const [ts, ss] = await Promise.all([getDocs(collection(db, "teachers")), getDocs(collection(db, "students"))]), names = Object.fromEntries(ts.docs.map((d) => [d.id, d.data().name || d.id]));
+        await commitOps(ss.docs.map((d) => (b) => b.update(d.ref, { teacherNames: Object.fromEntries((d.data().teacherIds || []).map((t) => [t, names[t] || t])) })));
+        return `Đã cập nhật tên giáo viên cho ${ss.size} học viên.`; }) }, "Cập nhật tên giáo viên cho học viên")));
+  main.append(msg, grid, out);
+  await renderReports(repBody, { ...c, outHost: out });
 }
 async function seedDefaults() {
   const plan = [["config", CONFIG], ["courses", COURSES], ["rubrics", RUBRICS]];
@@ -359,26 +400,32 @@ async function seedDefaults() {
 }
 
 // ---------- khoi dong: chi admin ----------
-const entityPage = (key) => ({ key: key, label: ENTITIES[key].title, title: `Quản lý ${ENTITIES[key].title.toLowerCase()}`, refresh: true, render: (el, api, alive) => renderEntity(el, key, alive) });
+const ENTITY_TITLES = { teachers: "Quản lý Giáo viên", students: "Quản lý Học viên", agencies: "Quản lý Agency đối tác", courses: "Quản lý Khóa học", materials: "Quản lý Tài liệu học tập", notices: "Quản lý Thông báo hệ thống" };
+const entityPage = (key) => ({ key: key, label: ENTITIES[key].title, title: ENTITY_TITLES[key], crumb: "Quản lý / " + ENTITIES[key].title, badgeKind: "slate", refresh: true, render: (el, api, alive) => renderEntity(el, key, alive) });
+// Thanh "Vòng đời lớp 1-1" dưới thanh trên (như file mẫu): bấm từng bước để mở trang tương ứng
+const lifecycle = () => { const steps = [["schedule", "Xếp lịch lưới → Tạo buổi học"], ["sessions", "GV điểm danh & báo cáo buổi"], ["sessions", "Tự tính RC (10 buổi Có mặt/Vắng)"], ["dossiers", "Hết RC → GV nhập Evaluation"], ["dossiers", "Admin duyệt → HV & Agency thấy"]];
+  return h("div", { class: "lifecycle-bar" }, h("span", { class: "lifecycle-label" }, "Vòng đời lớp 1-1:"), steps.map(([k, t], i) => [i ? h("span", { class: "lc-arrow" }, "→") : null, h("button", { type: "button", class: "lc-step", onclick: () => shell.show(k) }, h("span", { class: "lc-step-num" }, String(i + 1)), t)])); };
 onAuthStateChanged(auth, async (u) => {
   if (!u) { location.replace("index.html"); return; }
   const profile = (await getDoc(doc(db, "users", u.uid))).data();
   if (profile?.role !== "admin") { location.replace("app.html"); return; }
   const ctx = (el, alive) => ({ db, h, alive, dlg, reload: render });
+  document.body.classList.add("font-inter");
   shell = mountAppShell({
-    root: $("app"), brandSub: "Quản trị", identity: { portal: "Admin", name: profile.displayName || u.email, sub: "Quản trị viên", who: "Admin" },
-    onSignOut: () => signOut(auth), initial: "dashboard",
+    root: $("app"), brandSub: "LMS & Quản trị Tiếng Anh 1-1", identity: { portal: "Edusphere", who: "Admin" }, theme: "blue", footerNote: "Chu kỳ RC tự động: 10 buổi/kỳ",
+    onSignOut: () => signOut(auth), initial: "dashboard", banner: lifecycle(),
     groups: [
-      { label: "Vận hành", items: [
-        { key: "dashboard", label: "Tổng quan", title: "Tổng quan hoạt động", refresh: true, render: (el, api, alive) => renderDashboard(el, { ...ctx(el, alive), go: (k) => api.show(k), setBadge: api.setBadge }) },
-        { key: "schedule", label: "Lịch giáo viên", title: "Lịch giáo viên (lưới 30 phút)", refresh: true, onLeave: leaveSchedule, render: (el, api, alive) => renderSchedule(el, ctx(el, alive)) },
-        { key: "sessions", label: "Buổi học", title: "Buổi học và báo cáo", refresh: true, render: (el, api, alive) => renderSessions(el, { ...ctx(el, alive), go: (k) => api.show(k) }) },
-        { key: "dossiers", label: "Hồ sơ học viên", title: "Hồ sơ học viên", refresh: true, render: (el, api, alive) => renderDossiers(el, { ...ctx(el, alive), setBadge: api.setBadge }) },
-        { key: "payroll", label: "Lương", title: "Lương giáo viên", refresh: true, render: (el, api, alive) => renderPayroll(el, ctx(el, alive)) } ] },
-      { label: "Quản lý", items: [...Object.keys(ENTITIES).map(entityPage), { key: "tuition", label: "Học phí", title: "Quản lý học phí", refresh: true, render: (el, api, alive) => renderTuition(el, ctx(el, alive)) }] },
-      { label: "Hệ thống", items: [
-        { key: "system", label: "Công cụ hệ thống", title: "Công cụ hệ thống", refresh: true, render: async (el, api, alive) => { renderSettings(el); await renderReports(el, ctx(el, alive)); } } ] },
+      { label: "Vận hành lớp học", items: [
+        { key: "dashboard", label: "1. Tổng quan", title: "Tổng quan vận hành", icon: "grid", refresh: true, render: (el, api, alive) => renderDashboard(el, { ...ctx(el, alive), go: (k) => api.show(k), setBadge: api.setBadge }) },
+        { key: "schedule", label: "2. Lịch giáo viên", title: "Lịch giáo viên (Lưới kiểu Sheets)", icon: "table", refresh: true, onLeave: leaveSchedule, render: (el, api, alive) => renderSchedule(el, ctx(el, alive)) },
+        { key: "sessions", label: "3. Buổi học", title: "Quản lý Buổi học & Điểm danh RC", icon: "check", badgeKind: "slate", refresh: true, render: (el, api, alive) => renderSessions(el, { ...ctx(el, alive), go: (k) => api.show(k) }) },
+        { key: "dossiers", label: "4. Hồ sơ học viên", title: "Hồ sơ học viên & Đánh giá RC", icon: "file", refresh: true, render: (el, api, alive) => renderDossiers(el, { ...ctx(el, alive), setBadge: api.setBadge }) },
+        { key: "payroll", label: "5. Lương", title: "Tính & Chốt lương giáo viên", icon: "dollar", refresh: true, render: (el, api, alive) => renderPayroll(el, ctx(el, alive)) } ] },
+      { label: "6. Quản lý danh mục", sub: true, items: [...["teachers", "students", "agencies", "courses", "materials", "notices"].map(entityPage), { key: "tuition", label: "Học phí", title: "Quản lý Học phí", crumb: "Quản lý / Học phí", refresh: true, render: (el, api, alive) => renderTuition(el, ctx(el, alive)) }] },
+      { label: "Dữ liệu & Lưu trữ", items: [
+        { key: "system", label: "7. Hệ thống", title: "Hệ thống, Nhập dữ liệu & Sao lưu", icon: "db", refresh: true, render: async (el, api, alive) => { await renderSystem(el, ctx(el, alive)); } } ] },
     ],
   });
-  getDocs(query(collection(db, "evaluations"), where("status", "==", "Submitted"))).then((x) => shell.setBadge("dossiers", x.size)).catch(() => {});   // số đánh giá chờ duyệt hiện trên menu
+  Promise.all(["teachers", "students", "agencies"].map((c) => load(c).then(() => shell.setBadge(c, (cache[c] || []).length)))).catch(() => {});   // số lượng trên menu như file mẫu
+getDocs(query(collection(db, "evaluations"), where("status", "==", "Submitted"))).then((x) => shell.setBadge("dossiers", x.size)).catch(() => {});   // số đánh giá chờ duyệt hiện trên menu
 });

@@ -2,21 +2,53 @@
 // Mỗi trang (view-section) được vẽ một lần rồi chỉ ẩn/hiện, trừ trang đặt refresh:true thì vẽ lại mỗi lần mở.
 import { h, initials } from "./dom.js";
 
-// groups: [{ label, items: [{ key, label, title, refresh, badge, render(el, api) }] }]
-export function mountAppShell({ root, brandSub, identity, groups, onSignOut, topRight, banner, hero, initial }) {
+// Biểu tượng menu (lấy từ file mẫu)
+const ICONS = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  table: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="4" x2="9" y2="22"/><line x1="15" y1="4" x2="15" y2="22"/>',
+  check: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  dollar: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  db: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  card: '<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>',
+};
+export function icon(name, size) {
+  const t = document.createElement("template");
+  t.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"${size ? ` width="${size}" height="${size}"` : ""}>${ICONS[name] || ""}</svg>`;
+  return t.content.firstChild;
+}
+
+// groups: [{ label, sub, items: [{ key, label, title, icon, badgeKind, refresh, hidden, navAs, onLeave, render(el, api, alive) }] }]
+// theme: "blue" (admin, giáo viên) hoặc mặc định indigo (học viên, agency) như file mẫu.
+export function mountAppShell({ root, brandSub, identity, groups, onSignOut, topRight, banner, hero, initial, theme, footerNote, crumb }) {
+  if (theme) document.body.dataset.theme = theme;
   const items = groups.flatMap((g) => g.items), byKey = Object.fromEntries(items.map((i) => [i.key, i]));
   const pages = {}, rendered = new Set(), badges = {}, seq = {};
   const crumbRoot = h("span", {}, identity.portal), crumbPage = h("span", {}), title = h("h1", { class: "topbar-title" });
   const backdrop = h("div", { class: "sidebar-backdrop", onclick: () => toggle(false) });
+  const navBtn = (i, sub) => h("button", { type: "button", class: "nav-item" + (sub ? " nav-sub-item" : ""), "data-nav": i.key, "data-tab": i.key, onclick: () => show(i.key) },
+    i.icon && !sub ? icon(i.icon) : null, i.label, h("span", { class: "nav-badge " + (i.badgeKind || "amber"), "data-badge": i.key, hidden: true }));
+  const roleCard = identity.name ? h("div", { class: "sidebar-role-card" }, h("div", { class: "role-avatar" }, initials(identity.name)),
+    h("div", { style: "min-width:0" }, h("div", { class: "role-name", style: "font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, identity.name),
+      h("div", { class: identity.subMono ? "role-sub mono" : "role-sub" }, identity.sub || ""))) : null;
+  const signOut = h("button", { class: "btn btn-secondary btn-xs", id: "out", type: "button", onclick: onSignOut }, "Đăng xuất");
+  const footer = footerNote
+    ? h("div", { class: "sidebar-footer sidebar-footer-note" }, h("span", { class: "live-dot" }), h("span", { style: "flex:1" }, footerNote), signOut)
+    : h("div", { class: "sidebar-footer" }, h("div", { class: "role-switch-header" }, h("span", {}, identity.who || ""), h("span", { class: "mono", style: "color:var(--emerald)" }, "● Live")), signOut);
   const sidebar = h("aside", { class: "sidebar", "aria-label": "Điều hướng chính" },
     h("div", { class: "sidebar-brand" }, h("a", { class: "brand-lockup", href: "#", onclick: (e) => { e.preventDefault(); show(initial || items[0].key); } }, h("div", { class: "brand-mark" }, "E"), h("div", {}, h("span", { class: "brand-name" }, "Edusphere"), h("span", { class: "brand-sub" }, brandSub))),
       h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Đóng menu", onclick: () => toggle(false) }, "✕")),
-    identity.name ? h("div", { class: "sidebar-role-card" }, h("div", { class: "role-avatar" }, initials(identity.name)), h("div", { style: "min-width:0" }, h("div", { class: "role-name", style: "font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, identity.name), h("div", { class: "note" }, identity.sub || ""))) : null,
-    h("nav", { class: "sidebar-nav", id: "appNav" }, groups.map((g) => [g.label ? h("div", { class: "nav-group-label" }, g.label) : null, g.items.filter((i) => !i.hidden).map((i) => h("button", { type: "button", class: "nav-item", "data-nav": i.key, "data-tab": i.key, onclick: () => show(i.key) }, i.label, h("span", { class: "nav-badge amber", "data-badge": i.key, hidden: true })))])),
-    h("div", { class: "sidebar-footer" }, h("div", { class: "role-switch-header" }, h("span", {}, identity.who || ""), h("span", { class: "mono", style: "color:var(--emerald)" }, "● Live")), h("button", { class: "btn btn-secondary btn-xs", id: "out", type: "button", onclick: onSignOut }, "Đăng xuất")));
+    roleCard,
+    h("nav", { class: "sidebar-nav", id: "appNav" }, groups.map((g) => [g.label ? h("div", { class: "nav-group-label" }, g.label) : null, g.items.filter((i) => !i.hidden).map((i) => navBtn(i, g.sub))])),
+    footer);
   const host = h("main", { class: "main-content", id: "main" });
+  const right = h("div", { class: "topbar-right", id: "topRight" });
   const wrapper = h("div", { class: "main-wrapper" },
-    h("header", { class: "topbar" }, h("div", { class: "topbar-inner" }, h("div", { class: "topbar-left" }, h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Mở menu", onclick: () => toggle(true) }, "☰"), h("div", {}, h("div", { class: "breadcrumb" }, crumbRoot, h("span", {}, "/"), crumbPage), title)), h("div", { class: "topbar-right", id: "topRight" }, topRight || null)), banner || null), host);
+    h("header", { class: "topbar" }, h("div", { class: "topbar-inner" }, h("div", { class: "topbar-left" }, h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Mở menu", onclick: () => toggle(true) }, "☰"), h("div", { style: "min-width:0" }, h("div", { class: "breadcrumb" }, crumbRoot, h("span", {}, "/"), crumbPage), title)), right), banner || null), host);
   root.replaceChildren(h("div", { class: "app-shell" }, backdrop, sidebar, wrapper));
   if (hero) host.append(hero);   // thanh thông tin cố định đầu trang (vd. thẻ học viên)
   for (const i of items) { pages[i.key] = h("section", { class: "view-section", "data-page": i.key, id: "view-" + i.key }); host.append(pages[i.key]); }
@@ -34,15 +66,24 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
     if (api.current && api.current !== key) { const prev = byKey[api.current]; prev.onLeave?.(); if (prev.refresh) { seq[prev.key] = (seq[prev.key] || 0) + 1; pages[prev.key].replaceChildren(); rendered.delete(prev.key); } }   // trang vẽ lại mỗi lần mở thì dọn khi rời đi (tránh trùng id với trang khác)
     const navKey = (typeof item.navAs === "function" ? item.navAs() : item.navAs) || key;   // trang ẩn (vd. hồ sơ lớp) sáng mục menu của trang cha
     for (const i of items) { pages[i.key].classList.toggle("active", i.key === key); const b = sidebar.querySelector(`[data-nav="${i.key}"]`); if (b) { b.classList.toggle("active", i.key === navKey); b.setAttribute("aria-current", String(i.key === navKey)); } }
-    crumbPage.textContent = item.label; title.textContent = item.title || item.label; toggle(false);
+    crumbPage.textContent = item.crumb || item.label.replace(/^\d+\.\s*/, ""); title.textContent = item.title || item.label; toggle(false);
     try { history.replaceState(null, "", location.pathname + location.search + "#" + key); } catch { /* khong sao */ }
+    window.scrollTo?.(0, 0);
     if (item.refresh || !rendered.has(key)) { rendered.add(key); await paint(key); }
-    api.current = key; window.scrollTo?.(0, 0);
+    api.current = key;
   }
   // vẽ lại một trang (kể cả trang đang ẩn) hoặc đánh dấu để lần mở sau vẽ lại
   function refresh(key = api.current) { if (key === api.current) return paint(key); rendered.delete(key); }
-  const api = { show, refresh, setBadge, page: (k) => pages[k], current: null, host };
+  const api = { show, refresh, setBadge, page: (k) => pages[k], current: null, host, right };
+  const tr = typeof topRight === "function" ? topRight(api) : topRight;
+  if (tr) right.replaceChildren(...[].concat(tr).filter(Boolean));
   const hash = location.hash.slice(1);
   show(byKey[hash] && !byKey[hash].hidden ? hash : initial || items[0].key);
   return api;
+}
+
+// Ô "Hôm nay: CN, 29/11/2026" ở góc phải thanh trên (như file mẫu)
+export function todayChip() {
+  const d = new Date(), wd = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][d.getDay()];
+  return h("span", { class: "pill pill-slate mono today-chip" }, `Hôm nay: ${wd}, ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`);
 }

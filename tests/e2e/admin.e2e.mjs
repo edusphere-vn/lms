@@ -352,6 +352,20 @@ await page.click("nav button[data-nav=students]"); await page.waitForSelector("#
 const nAll = await page.locator("tbody tr[data-id]").count(); await page.fill("#tblSearch", "zzzz-khong-co");
 ok(nAll >= 1 && (await page.locator("tbody tr[data-id]").count()) === 0 && (await page.textContent("#tblCount")).includes("Hiện 0/"), "tab Hoc vien: o tim kiem loc duoc");
 await page.fill("#tblSearch", ""); ok((await page.locator("tbody tr[data-id]").count()) === nAll, "xoa o tim kiem hien lai du lieu");
+// bam ten hoc vien mo ho so lop; bam giao vien / agency liet ke hoc vien cua ho
+await page.click("tr[data-id=ES112] [data-drill]"); await page.waitForSelector("#dossier[open] [data-dtab=general]");
+ok((await page.textContent("#dossier")).includes("Pham Thanh Thuy B") && (await page.locator("#dossier [data-dtab=rc1]").count()) === 1, "bam ten hoc vien mo ho so lop (General, RC)"); await shot(page, "admin-student-dossier");
+await page.click("#dossier button:has-text('Đóng')");
+await page.click("nav button[data-nav=teachers]"); await page.waitForSelector("tr[data-id=T2] [data-count]");
+ok(Number(await page.textContent("tr[data-id=T2] [data-count]")) >= 1, "bang giao vien co cot so hoc vien");
+await page.click("tr[data-id=T2] [data-drill]"); await page.waitForSelector("#dsBack");
+{ const want = (await fdb.collection("students").where("teacherIds", "array-contains", "T2").get()).size, all = (await fdb.collection("students").get()).size;
+ok((await page.textContent("main h2")).includes("Miles") && (await page.locator("tr[data-sc=ES112]").count()) === 1 && (await page.locator("tr[data-sc]").count()) === want && want < all + 1, "bam giao vien liet ke hoc vien cua giao vien do: " + (await page.textContent("main")).slice(0, 200)); } await shot(page, "admin-teacher-students");
+await page.click("tr[data-sc=ES112] [data-open]"); await page.waitForSelector("#dossier[open]"); ok(true, "mo ho so tu danh sach hoc vien cua giao vien"); await page.click("#dossier button:has-text('Đóng')");
+await page.click("#dsBack"); await page.waitForSelector("tr[data-id=T2] [data-drill]");
+await page.click("nav button[data-nav=agencies]"); await page.waitForSelector("tr[data-id=KEEP] [data-drill]"); await page.click("tr[data-id=KEEP] [data-drill]"); await page.waitForSelector("#dsBack");
+ok((await page.locator("tr[data-sc=ES112]").count()) === 1 && (await page.locator("tr[data-sc]").count()) === (await fdb.collection("students").where("agencyId", "==", "KEEP").get()).size, "bam agency liet ke hoc vien cua agency do");
+await page.click("#dsBack");
 await page.click("nav button[data-nav=sessions]"); await page.waitForSelector("#seLoad"); await page.fill("#seFrom", "2026-11-23"); await page.fill("#seTo", "2026-11-29"); await page.click("#seLoad");
 
 await page.waitForSelector("tr[data-session]", { timeout: 8000 });

@@ -7,7 +7,7 @@ import { openImport } from "./import-students.js";
 import { renderReports } from "./reports-import.js";
 import { renderPayroll } from "./payroll.js";
 import { renderSessions } from "./sessions-admin.js";
-import { renderDossiers } from "./dossiers-admin.js";
+import { renderDossiers, openStudentDossier } from "./dossiers-admin.js";
 import { renderDashboard } from "./dashboard-admin.js";
 import { slotsForName, DAYS, normName } from "./grid-core.js";
 
@@ -59,6 +59,7 @@ const cache = {};     // cache[collection] = [docs]
 const teacherName = (id) => (cache.teachers || []).find((t) => t.teacherId === id)?.name || id;
 let accounts = [];     // users/*
 let current = "dashboard";
+let drill = null;      // { kind: "teacher" | "agency", id, name } khi bấm vào một giáo viên / agency
 
 async function load(coll) {
   const snap = await getDocs(collection(db, coll));
@@ -84,7 +85,9 @@ async function render() {
   leaveSchedule();
   const NAV = [["dashboard", "Tổng quan"], "Vận hành", ["schedule", "Lịch giáo viên"], ["sessions", "Buổi học"], ["dossiers", "Hồ sơ học viên"], ["payroll", "Lương"], "Quản lý", ...Object.entries(ENTITIES).map(([k, e]) => [k, e.title]), "Hệ thống", ["reports", "Nhập báo cáo"], ["settings", "Cài đặt"]];
   $("nav").replaceChildren(...NAV.map((x) => typeof x === "string" ? h("div", { class: "sep" }, x) :
-    h("button", { "aria-current": String(x[0] === current), "data-nav": x[0], onclick: () => { current = x[0]; render(); } }, x[1])));
+    h("button", { "aria-current": String(x[0] === current), "data-nav": x[0], onclick: () => { current = x[0]; drill = null; render(); } }, x[1])));
+  if (drill) return renderDossiers(main, { db, h, alive: () => my === renderSeq, preset: drill.kind === "teacher" ? { teacherId: drill.id } : { agencyId: drill.id },
+    title: `Học viên của ${drill.kind === "teacher" ? "giáo viên" : "agency"} ${drill.name}`, onBack: () => { drill = null; render(); } });
   if (current === "dashboard") return renderDashboard(main, { db, h, alive: () => my === renderSeq, go: (k) => { current = k; render(); } });
   if (current === "settings") return renderSettings(main);
   if (current === "dossiers") return renderDossiers(main, { db, h, alive: () => my === renderSeq });
@@ -92,7 +95,7 @@ async function render() {
   if (current === "payroll") return renderPayroll(main, { db, h, alive: () => my === renderSeq });
   if (current === "reports") return renderReports(main, { db, h, alive: () => my === renderSeq });
   if (current === "schedule") return renderSchedule(main, { db, h, dlg, reload: render, alive: () => my === renderSeq });
-  await Promise.all([load(ent.coll), ent.coll === "students" ? Promise.all([load("agencies"), load("teachers")]) : null, ent.coll === "materials" ? load("courses") : null, ent.account ? loadAccounts() : null]);
+  await Promise.all([load(ent.coll), ent.coll === "students" ? Promise.all([load("agencies"), load("teachers")]) : null, ["teachers", "agencies"].includes(ent.coll) ? load("students") : null, ent.coll === "materials" ? load("courses") : null, ent.account ? loadAccounts() : null]);
   if (my !== renderSeq) return;
   const cols = ent.fields.filter((f) => !f.hide);
   const rows = cache[ent.coll];
@@ -109,7 +112,8 @@ async function render() {
     count.textContent = vis.length === rows.length ? "" : `Hiện ${vis.length}/${rows.length}`;
     tbody.replaceChildren(...vis.map((r) => {
       const acc = ent.account ? accountFor(ent, r[ent.id]) : null;
-      return h("tr", { "data-id": r[ent.id] }, cols.map((f) => h("td", {}, display(f, r[f.k]))),
+      return h("tr", { "data-id": r[ent.id] }, cols.map((f) => h("td", {}, drillable(ent, f) ? h("button", { type: "button", class: "linkbtn", "data-drill": r[ent.id], title: ent.coll === "students" ? "Mở hồ sơ lớp" : "Xem học viên", onclick: () => openDrill(ent, r) }, display(f, r[f.k]) || r[ent.id]) : display(f, r[f.k]))),
+        countCol(ent) ? h("td", {}, h("button", { type: "button", class: "linkbtn", "data-count": r[ent.id], onclick: () => openDrill(ent, r) }, String(studentsOf(ent, r[ent.id]).length))) : null,
         h("td", {}, ent.account ? (acc ? `${acc.username}` : "Chưa có") : ""),
         h("td", { class: "act" }, h("button", { class: "s", onclick: () => openForm(ent, r) }, "Sửa"),
           ent.account ? h("button", { class: "s", onclick: () => openAccount(ent, r, acc) }, acc ? "Đặt lại mật khẩu" : "Tạo tài khoản") : null,
@@ -123,9 +127,19 @@ async function render() {
     ...(rows.length === 0 ? [h("div", { class: "wrap empty" }, "Chưa có dữ liệu.")] : [
       h("div", { class: "bar", style: "flex-wrap:wrap;gap:8px" }, search, filters.map((x) => x.el), tfilter, count),
       h("div", { class: "wrap" }, h("table", {},
-        h("thead", {}, h("tr", {}, cols.map((f) => h("th", {}, f.label)), h("th", {}, ent.account ? "Tài khoản" : ""), h("th", {}, ""))), tbody))]));
+        h("thead", {}, h("tr", {}, cols.map((f) => h("th", {}, f.label)), countCol(ent) ? h("th", {}, "Học viên") : null, h("th", {}, ent.account ? "Tài khoản" : ""), h("th", {}, ""))), tbody))]));
   paint();
 }
+
+// ---------- bấm vào tên: học viên mở hồ sơ lớp, giáo viên / agency liệt kê học viên của họ ----------
+const drillable = (ent, f) => ["students", "teachers", "agencies"].includes(ent.coll) && f.k === (ent.coll === "students" ? "fullName" : "name");
+const countCol = (ent) => ent.coll === "teachers" || ent.coll === "agencies";
+const studentsOf = (ent, id) => (cache.students || []).filter((s) => (ent.coll === "teachers" ? (s.teacherIds || []).includes(id) : s.agencyId === id));
+function openDrill(ent, r) {
+  if (ent.coll === "students") return openStudentDossier(db, r.sc).catch((e) => alertMsg("Không mở được hồ sơ: " + (e.code || e.message)));
+  drill = { kind: ent.coll === "teachers" ? "teacher" : "agency", id: r[ent.id], name: r.name || r[ent.id] }; render();
+}
+function alertMsg(text) { dlg.replaceChildren(h("p", { class: "msg err" }, text), h("div", { class: "row" }, h("button", { class: "s", onclick: () => dlg.close() }, "Đóng"))); dlg.showModal(); }
 
 // ---------- form them/sua ----------
 function openForm(ent, row) {

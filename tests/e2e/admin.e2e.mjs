@@ -22,7 +22,9 @@ const errors = []; page.on("pageerror", (e) => errors.push(e.message)); page.on(
 await page.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
 let apiBody = null;
 await page.route("https://edusphere-lms-api.eduspherevn.workers.dev/**", async (r) => { apiBody = { url: r.request().url(), auth: r.request().headers().authorization, body: JSON.parse(r.request().postData()) }; await r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ uid: "x", username: "alden" }) }); });
+page.setDefaultTimeout(8000);
 const SHOTS = process.env.SHOTS; const shot = async (pg, name) => { if (SHOTS) await pg.screenshot({ path: `${SHOTS}/${name}.png` }); };
+process.on('uncaughtException', async (e) => { console.log('ERRORS', errors.slice(0,5)); try { console.log((await page.locator('body').innerText()).slice(0,600)); if (SHOTS) await page.screenshot({ path: SHOTS + '/fail.png' }); } catch {} console.log('UNCAUGHT', e.message.split('\n').slice(0,3).join(' | '), (e.stack.match(/admin.e2e.mjs:\d+/) || [])[0]); process.exit(2); });
 let pass = 0; const ok = (c, m) => { if (c) pass++; else { console.log("FAIL:", m); process.exitCode = 1; } };
 
 // 1. Dang nhap sai, roi dung + doi mat khau lan dau
@@ -37,7 +39,7 @@ await page.waitForURL("**/admin.html"); ok(true, "vao admin sau khi doi mat khau
 ok((await getFirestore().doc(`users/${user.uid}`).get()).data().mustChangePassword === false, "mustChangePassword tat");
 
 // 2. Nap du lieu mac dinh
-await page.click("nav button:has-text('Cài đặt')"); await page.click("#seed");
+await page.click("nav button:has-text('Công cụ hệ thống')"); await page.click("#seed");
 await page.waitForFunction(() => /Đã thêm/.test(document.querySelector(".msg")?.textContent || ""));
 ok((await page.textContent(".msg")).includes("32 mục"), "nap 32 muc: " + await page.textContent(".msg"));
 await page.click("#seed"); await page.waitForFunction(() => /Đã thêm 0/.test(document.querySelector(".msg")?.textContent || ""));
@@ -215,22 +217,22 @@ const mkRep = (student, over = {}) => ({ fileId: "f1", fileName: `ESL Speaking R
   rcs: [{ rc: 1, evaluation: null, sessions: [{ date: "2026-11-03", status: "Present", teacher: "Miles", progress: "BOOK 1", academic: "<b>UNIT 1</b>", participation: "tot" }, { date: "2026-11-06", status: "Absent", teacher: "Miles", progress: "BOOK 1", academic: "", participation: "" }] }], ...over });
 const exportJson = { exportedAt: "2026-11-27T00:00:00Z", total: 3, reports: [mkRep("Pham Thanh Thuy B"), mkRep("Nguoi La Khong Co")], errors: [{ fileName: "hong.xlsx", path: "Miles", error: "Exception: boom" }] };
 const repPath = path.join(os.tmpdir(), "lms_reports_export.json"); fs.writeFileSync(repPath, JSON.stringify(exportJson));
-await page.click("nav button[data-nav=reports]"); await page.waitForSelector("#repFile"); await page.setInputFiles("#repFile", repPath); await page.waitForSelector("#repGo");
+await page.click("nav button[data-nav=system]"); await page.waitForSelector("#repFile"); await page.setInputFiles("#repFile", repPath); await page.waitForSelector("#repGo");
 ok((await page.locator("tbody tr[data-i]").count()) === 2 && (await page.locator("tr[data-i='0'] select").inputValue()) === "ES112" && (await page.locator("tr[data-i='1'] select").inputValue()) === "", "ghep tu dong hoc vien theo ten, ban kia chua ghep");
 ok((await page.textContent("main")).includes("Sẽ nhập 1 học viên: 3 buổi học, 1 đánh giá"), "ke hoach nhap bao cao: " + (await page.textContent("main")).match(/Sẽ nhập[^.]*\./)?.[0]);
 ok((await page.locator("tr[data-tk=miles] select").inputValue()) === "T2", "giao vien MILES khop T2");
 ok((await page.locator("details li").first().textContent()).includes("boom"), "hien danh sach file loi");
-await page.click("#repGo"); await page.waitForFunction(() => /Xong\./.test(document.querySelector("main .msg")?.textContent || ""));
+await page.click("#repGo"); await page.waitForFunction(() => /Xong\./.test([...document.querySelectorAll("main .msg")].map((m) => m.textContent).join(" ")));
 const ses = (await fdb.collection("sessions").where("scs", "array-contains", "ES112").get()).docs.map((d) => [d.id, d.data()]).sort();
 ok(ses.map((x) => x[0]).join() === "ES112_2026-11-03,ES112_2026-11-05,ES112_2026-11-07", "3 buoi (Cancelled giu lai, Absent ghep theo thu tu): " + ses.map((x) => x[0]));
 const s3 = Object.fromEntries(ses);
 ok(s3["ES112_2026-11-03"].lesson === "<b>UNIT 1</b>" && s3["ES112_2026-11-03"].rcNo === 1 && s3["ES112_2026-11-05"].rcNo === null && s3["ES112_2026-11-07"].rcSeq === 2 && s3["ES112_2026-11-07"].teacherId === "T2" && s3["ES112_2026-11-07"].flags.includes("date_differs"), "noi dung, RC, co lech ngay: " + JSON.stringify(s3["ES112_2026-11-07"]));
 ok((await fdb.doc("evaluations/ES112_0").get()).data().status === "Approved" && (await fdb.doc("students/ES112").get()).data().legacyReportUrl === "https://drive.google.com/file/x", "ghi danh gia + lien ket bao cao cu");
 await fdb.doc("sessions/ES112_2026-11-03").update({ topic: "GIAO VIEN SUA" });
-await page.click("nav button[data-nav=reports]"); await page.setInputFiles("#repFile", repPath); await page.waitForSelector("#repGo"); await page.click("#repGo");
-await page.waitForFunction(() => /bỏ qua/.test(document.querySelector("main .msg")?.textContent || ""));
+await page.click("nav button[data-nav=system]"); await page.setInputFiles("#repFile", repPath); await page.waitForSelector("#repGo"); await page.click("#repGo");
+await page.waitForFunction(() => /bỏ qua/.test([...document.querySelectorAll("main .msg")].map((m) => m.textContent).join(" ")));
 ok((await fdb.doc("sessions/ES112_2026-11-03").get()).data().topic === "GIAO VIEN SUA", "nhap lai khong ghi de du lieu da sua");
-await page.click("nav button[data-nav=reports]"); ok((await page.locator("img").count()) === 0, "khong chen HTML tu du lieu bao cao");
+await page.click("nav button[data-nav=system]"); ok((await page.locator("img").count()) === 0, "khong chen HTML tu du lieu bao cao");
 
 
 // 10. Tao buoi hoc tu luoi lich (admin) va giao vien diem danh + nhap bao cao
@@ -358,14 +360,13 @@ ok((await page.textContent("#dossier")).includes("Pham Thanh Thuy B") && (await 
 await page.click("#dossier button:has-text('Đóng')");
 await page.click("nav button[data-nav=teachers]"); await page.waitForSelector("tr[data-id=T2] [data-count]");
 ok(Number(await page.textContent("tr[data-id=T2] [data-count]")) >= 1, "bang giao vien co cot so hoc vien");
-await page.click("tr[data-id=T2] [data-drill]"); await page.waitForSelector("#dsBack");
-{ const want = (await fdb.collection("students").where("teacherIds", "array-contains", "T2").get()).size, all = (await fdb.collection("students").get()).size;
-ok((await page.textContent("main h2")).includes("Miles") && (await page.locator("tr[data-sc=ES112]").count()) === 1 && (await page.locator("tr[data-sc]").count()) === want && want < all + 1, "bam giao vien liet ke hoc vien cua giao vien do: " + (await page.textContent("main")).slice(0, 200)); } await shot(page, "admin-teacher-students");
-await page.click("tr[data-sc=ES112] [data-open]"); await page.waitForSelector("#dossier[open]"); ok(true, "mo ho so tu danh sach hoc vien cua giao vien"); await page.click("#dossier button:has-text('Đóng')");
-await page.click("#dsBack"); await page.waitForSelector("tr[data-id=T2] [data-drill]");
-await page.click("nav button[data-nav=agencies]"); await page.waitForSelector("tr[data-id=KEEP] [data-drill]"); await page.click("tr[data-id=KEEP] [data-drill]"); await page.waitForSelector("#dsBack");
-ok((await page.locator("tr[data-sc=ES112]").count()) === 1 && (await page.locator("tr[data-sc]").count()) === (await fdb.collection("students").where("agencyId", "==", "KEEP").get()).size, "bam agency liet ke hoc vien cua agency do");
-await page.click("#dsBack");
+await page.click("tr[data-id=T2] [data-drill]"); await page.waitForSelector("#rosterDrawer [data-roster-sc]");
+{ const want = (await fdb.collection("students").where("teacherIds", "array-contains", "T2").get()).size;
+ok((await page.textContent("#rosterDrawer h3")).includes("Miles") && (await page.locator("#rosterDrawer [data-roster-sc=ES112]").count()) === 1 && (await page.locator("#rosterDrawer [data-roster-sc]").count()) === want, "bam giao vien mo ngan keo liet ke hoc vien cua giao vien do: " + (await page.textContent("#rosterDrawer")).slice(0, 200)); } await shot(page, "admin-teacher-students");
+await page.click("#rosterDrawer [data-roster-sc=ES112] button"); await page.waitForSelector("#dossier[open]"); ok(true, "mo ho so tu ngan keo hoc vien cua giao vien"); await page.click("#dossier button:has-text('Đóng')");
+await page.click("nav button[data-nav=agencies]"); await page.waitForSelector("tr[data-id=KEEP] [data-drill]"); await page.click("tr[data-id=KEEP] [data-drill]"); await page.waitForSelector("#rosterDrawer [data-roster-sc]");
+ok((await page.locator("#rosterDrawer [data-roster-sc=ES112]").count()) === 1 && (await page.locator("#rosterDrawer [data-roster-sc]").count()) === (await fdb.collection("students").where("agencyId", "==", "KEEP").get()).size, "bam agency mo ngan keo liet ke hoc vien cua agency do");
+await page.click("#rosterClose");
 await page.click("nav button[data-nav=sessions]"); await page.waitForSelector("#seLoad"); await page.fill("#seFrom", "2026-11-23"); await page.fill("#seTo", "2026-11-29"); await page.click("#seLoad");
 
 await page.waitForSelector("tr[data-session]", { timeout: 8000 });

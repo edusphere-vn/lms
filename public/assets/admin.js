@@ -11,15 +11,8 @@ import { renderDossiers, openStudentDossier } from "./dossiers-admin.js";
 import { renderDashboard } from "./dashboard-admin.js";
 import { slotsForName, DAYS, normName } from "./grid-core.js";
 
-// ---------- helper DOM (luon dung textContent, khong chen HTML tu du lieu) ----------
-const h = (tag, attrs = {}, ...kids) => {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat(Infinity)) if (kid != null) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
-  return el;
-};
+import { h, dmy, toast } from "./dom.js";
+import { mountAppShell } from "./appshell.js";
 const $ = (id) => document.getElementById(id);
 const dlg = $("dlg");
 dlg.addEventListener("close", () => { dlg.className = ""; });
@@ -58,8 +51,9 @@ const ENTITIES = {
 const cache = {};     // cache[collection] = [docs]
 const teacherName = (id) => (cache.teachers || []).find((t) => t.teacherId === id)?.name || id;
 let accounts = [];     // users/*
-let current = "dashboard";
-let drill = null;      // { kind: "teacher" | "agency", id, name } khi bấm vào một giáo viên / agency
+let shell = null;      // khung giao diện (appshell)
+const render = () => shell.refresh();
+const dlgReload = render;   // vẽ lại trang đang mở (dùng sau khi lưu/xóa)
 
 async function load(coll) {
   const snap = await getDocs(collection(db, coll));
@@ -78,25 +72,11 @@ const display = (f, v) => {
   if (f.type === "select") { const o = (typeof f.options === "function" ? f.options() : f.options).find(([val]) => val === v); return o ? o[1] : v; }
   return v;
 };
-let renderSeq = 0;   // chi lan ve moi nhat duoc phep ghi len man hinh (bam tab nhanh khong bi de)
-async function render() {
-  const my = ++renderSeq, ent = ENTITIES[current];
-  const main = $("main"); main.replaceChildren();
-  leaveSchedule();
-  const NAV = [["dashboard", "Tổng quan"], "Vận hành", ["schedule", "Lịch giáo viên"], ["sessions", "Buổi học"], ["dossiers", "Hồ sơ học viên"], ["payroll", "Lương"], "Quản lý", ...Object.entries(ENTITIES).map(([k, e]) => [k, e.title]), "Hệ thống", ["reports", "Nhập báo cáo"], ["settings", "Cài đặt"]];
-  $("nav").replaceChildren(...NAV.map((x) => typeof x === "string" ? h("div", { class: "sep" }, x) :
-    h("button", { "aria-current": String(x[0] === current), "data-nav": x[0], onclick: () => { current = x[0]; drill = null; render(); } }, x[1])));
-  if (drill) return renderDossiers(main, { db, h, alive: () => my === renderSeq, preset: drill.kind === "teacher" ? { teacherId: drill.id } : { agencyId: drill.id },
-    title: `Học viên của ${drill.kind === "teacher" ? "giáo viên" : "agency"} ${drill.name}`, onBack: () => { drill = null; render(); } });
-  if (current === "dashboard") return renderDashboard(main, { db, h, alive: () => my === renderSeq, go: (k) => { current = k; render(); } });
-  if (current === "settings") return renderSettings(main);
-  if (current === "dossiers") return renderDossiers(main, { db, h, alive: () => my === renderSeq });
-  if (current === "sessions") return renderSessions(main, { db, h, alive: () => my === renderSeq });
-  if (current === "payroll") return renderPayroll(main, { db, h, alive: () => my === renderSeq });
-  if (current === "reports") return renderReports(main, { db, h, alive: () => my === renderSeq });
-  if (current === "schedule") return renderSchedule(main, { db, h, dlg, reload: render, alive: () => my === renderSeq });
+// Trang danh mục (giáo viên, học viên, agency, khóa học, tài liệu, thông báo): bảng có tìm kiếm, lọc, tài khoản; bấm tên để mở hồ sơ hoặc ngăn kéo danh sách học viên
+async function renderEntity(main, key, alive) {
+  const ent = ENTITIES[key];
   await Promise.all([load(ent.coll), ent.coll === "students" ? Promise.all([load("agencies"), load("teachers")]) : null, ["teachers", "agencies"].includes(ent.coll) ? load("students") : null, ent.coll === "materials" ? load("courses") : null, ent.account ? loadAccounts() : null]);
-  if (my !== renderSeq) return;
+  if (!alive()) return;
   const cols = ent.fields.filter((f) => !f.hide);
   const rows = cache[ent.coll];
   // bo loc: o tim kiem (khong dau) + moi truong dang chon (select) la mot bo loc, rieng hoc vien co loc theo giao vien
@@ -137,7 +117,23 @@ const countCol = (ent) => ent.coll === "teachers" || ent.coll === "agencies";
 const studentsOf = (ent, id) => (cache.students || []).filter((s) => (ent.coll === "teachers" ? (s.teacherIds || []).includes(id) : s.agencyId === id));
 function openDrill(ent, r) {
   if (ent.coll === "students") return openStudentDossier(db, r.sc).catch((e) => alertMsg("Không mở được hồ sơ: " + (e.code || e.message)));
-  drill = { kind: ent.coll === "teachers" ? "teacher" : "agency", id: r[ent.id], name: r.name || r[ent.id] }; render();
+  openRoster(ent, r);
+}
+// Ngăn kéo bên phải: danh sách học viên của một giáo viên / agency, bấm tên để mở hồ sơ lớp
+async function openRoster(ent, r) {
+  const id = r[ent.id], list = studentsOf(ent, id).sort((a, b) => (a.fullName || a.sc).localeCompare(b.fullName || b.sc));
+  const [es] = await Promise.all([getDocs(collection(db, "enrollments")).catch(() => null)]);
+  const courseOf = {}; for (const d of es?.docs || []) courseOf[d.data().sc] = d.data().courseId;
+  const close = () => back.remove();
+  const open = (sc) => { close(); openStudentDossier(db, sc).catch((e) => alertMsg("Không mở được hồ sơ: " + (e.code || e.message))); };
+  const back = h("div", { class: "drawer-backdrop open", id: "rosterDrawer", onclick: (e) => { if (e.target === back) close(); } },
+    h("div", { class: "drawer-panel", role: "dialog", "aria-modal": "true" },
+      h("div", { class: "modal-header" }, h("div", {}, h("h3", { class: "modal-title" }, `Học viên của ${ent.coll === "teachers" ? "giáo viên" : "agency"} ${r.name || id}`), h("p", { class: "note" }, `${list.length} học viên`)), h("button", { class: "btn btn-xs btn-secondary", type: "button", id: "rosterClose", onclick: close }, "✕")),
+      h("div", { class: "modal-body", style: "flex:1;overflow:auto" }, list.length ? list.map((s) => h("div", { class: "action-item", "data-roster-sc": s.sc },
+        h("div", {}, h("a", { class: "link-entity", href: "#", onclick: (e) => { e.preventDefault(); open(s.sc); } }, s.fullName || s.sc), h("div", { class: "note" }, [s.sc, courseOf[s.sc], ent.coll === "agencies" ? (s.teacherIds || []).map(teacherName).join(", ") : s.agencyId].filter(Boolean).join(" · "))),
+        h("button", { class: "btn btn-soft btn-xs", type: "button", onclick: () => open(s.sc) }, "Mở hồ sơ lớp"))) : h("p", { class: "note" }, "Chưa có học viên nào được gán.")),
+      h("div", { class: "modal-footer" }, h("button", { class: "btn btn-secondary", type: "button", onclick: close }, "Đóng"))));
+  document.body.append(back);
 }
 function alertMsg(text) { dlg.replaceChildren(h("p", { class: "msg err" }, text), h("div", { class: "row" }, h("button", { class: "s", onclick: () => dlg.close() }, "Đóng"))); dlg.showModal(); }
 
@@ -338,11 +334,25 @@ async function seedDefaults() {
 }
 
 // ---------- khoi dong: chi admin ----------
-$("out").onclick = () => signOut(auth);
+const entityPage = (key) => ({ key: key, label: ENTITIES[key].title, title: `Quản lý ${ENTITIES[key].title.toLowerCase()}`, refresh: true, render: (el, api, alive) => renderEntity(el, key, alive) });
 onAuthStateChanged(auth, async (u) => {
   if (!u) { location.replace("index.html"); return; }
   const profile = (await getDoc(doc(db, "users", u.uid))).data();
   if (profile?.role !== "admin") { location.replace("app.html"); return; }
-  $("who").textContent = profile.displayName || u.email;
-  render();
+  const ctx = (el, alive) => ({ db, h, alive, dlg, reload: render });
+  shell = mountAppShell({
+    root: $("app"), brandSub: "Quản trị", identity: { portal: "Admin", name: profile.displayName || u.email, sub: "Quản trị viên", who: "Admin" },
+    onSignOut: () => signOut(auth), initial: "dashboard",
+    groups: [
+      { label: "Vận hành", items: [
+        { key: "dashboard", label: "Tổng quan", title: "Tổng quan hoạt động", refresh: true, render: (el, api, alive) => renderDashboard(el, { ...ctx(el, alive), go: (k) => api.show(k), setBadge: api.setBadge }) },
+        { key: "schedule", label: "Lịch giáo viên", title: "Lịch giáo viên (lưới 30 phút)", refresh: true, onLeave: leaveSchedule, render: (el, api, alive) => renderSchedule(el, ctx(el, alive)) },
+        { key: "sessions", label: "Buổi học", title: "Buổi học và báo cáo", refresh: true, render: (el, api, alive) => renderSessions(el, ctx(el, alive)) },
+        { key: "dossiers", label: "Hồ sơ học viên", title: "Hồ sơ học viên", refresh: true, render: (el, api, alive) => renderDossiers(el, ctx(el, alive)) },
+        { key: "payroll", label: "Lương", title: "Lương giáo viên", refresh: true, render: (el, api, alive) => renderPayroll(el, ctx(el, alive)) } ] },
+      { label: "Quản lý", items: Object.keys(ENTITIES).map(entityPage) },
+      { label: "Hệ thống", items: [
+        { key: "system", label: "Công cụ hệ thống", title: "Công cụ hệ thống", refresh: true, render: async (el, api, alive) => { renderSettings(el); await renderReports(el, ctx(el, alive)); } } ] },
+    ],
+  });
 });

@@ -322,11 +322,11 @@ await ctx2.close();
 await page.click("nav button[data-nav=dossiers]"); await page.waitForSelector("#evalQueue [data-eval]");
 ok((await page.textContent("#evalQueue")).includes("Pham Thanh Thuy B") && (await page.textContent("#evalQueue")).includes("Exam 1"), "admin thay danh gia cho duyet: " + await page.textContent("#evalQueue"));
 await page.fill("#dsSearch", "zzzz"); ok((await page.locator("tbody tr[data-sc]").count()) === 0, "loc ho so hoc vien theo ten"); await page.fill("#dsSearch", "thuy b"); await page.waitForSelector("tr[data-sc=ES112]");
-await page.click("tr[data-sc=ES112] [data-open]"); await page.waitForSelector("#dossier[open] [data-dtab=rc1]"); await page.click("#dossier [data-dtab=rc1]"); await page.waitForSelector("#dossier [data-eval-form='1']");
-ok((await page.locator("#dossier [data-evsave=Approved]").count()) === 1 && (await page.locator("#dossier article.session textarea").count()) >= 1, "admin thay nut Duyet va sua duoc buoi hoc trong ho so"); await shot(page, "admin-dossier");
-await page.click("#dossier [data-evsave=Approved]"); await page.waitForSelector("#dossier [data-evstatus=Approved]");
+await page.click("tr[data-sc=ES112] [data-open]"); await page.waitForSelector("#dossierInline [data-dtab=rc1]"); await page.click("#dossierInline [data-dtab=rc1]"); await page.waitForSelector("#dossierInline [data-eval-form='1']");
+ok((await page.locator("#dossierInline [data-evsave=Approved]").count()) === 1 && (await page.locator("#dossierInline article.session textarea").count()) >= 1, "admin thay nut Duyet va sua duoc buoi hoc trong ho so"); await shot(page, "admin-dossier");
+await page.click("#dossierInline [data-evsave=Approved]"); await page.waitForSelector("#dossierInline [data-evstatus=Approved]");
 ok((await fdb.doc("evaluations/ES112_1").get()).data().status === "Approved", "admin duyet va cong bo danh gia");
-await page.click("#dossier button:has-text('Đóng')"); await page.waitForFunction(() => !document.querySelector("#evalQueue [data-eval='ES112_1']"), null, { timeout: 8000 });
+await page.click("#dossierClose"); await page.waitForFunction(() => !document.querySelector("#evalQueue [data-eval='ES112_1']"), null, { timeout: 8000 });
 ok(true, "hang cho duyet cap nhat sau khi duyet");
 
 // hoc vien dang nhap va xem bao cao cua minh
@@ -355,15 +355,15 @@ const nAll = await page.locator("tbody tr[data-id]").count(); await page.fill("#
 ok(nAll >= 1 && (await page.locator("tbody tr[data-id]").count()) === 0 && (await page.textContent("#tblCount")).includes("Hiện 0/"), "tab Hoc vien: o tim kiem loc duoc");
 await page.fill("#tblSearch", ""); ok((await page.locator("tbody tr[data-id]").count()) === nAll, "xoa o tim kiem hien lai du lieu");
 // bam ten hoc vien mo ho so lop; bam giao vien / agency liet ke hoc vien cua ho
-await page.click("tr[data-id=ES112] [data-drill]"); await page.waitForSelector("#dossier[open] [data-dtab=general]");
-ok((await page.textContent("#dossier")).includes("Pham Thanh Thuy B") && (await page.locator("#dossier [data-dtab=rc1]").count()) === 1, "bam ten hoc vien mo ho so lop (General, RC)"); await shot(page, "admin-student-dossier");
-await page.click("#dossier button:has-text('Đóng')");
+await page.click("tr[data-id=ES112] [data-drill]"); await page.waitForSelector("#dossierInline [data-dtab=general]");
+ok((await page.textContent("#dossierInline")).includes("Pham Thanh Thuy B") && (await page.locator("#dossierInline [data-dtab=rc1]").count()) === 1, "bam ten hoc vien mo ho so lop (General, RC)"); await shot(page, "admin-student-dossier");
+await page.click("#dossierClose");
 await page.click("nav button[data-nav=teachers]"); await page.waitForSelector("tr[data-id=T2] [data-count]");
 ok(Number(await page.textContent("tr[data-id=T2] [data-count]")) >= 1, "bang giao vien co cot so hoc vien");
 await page.click("tr[data-id=T2] [data-drill]"); await page.waitForSelector("#rosterDrawer [data-roster-sc]");
 { const want = (await fdb.collection("students").where("teacherIds", "array-contains", "T2").get()).size;
 ok((await page.textContent("#rosterDrawer h3")).includes("Miles") && (await page.locator("#rosterDrawer [data-roster-sc=ES112]").count()) === 1 && (await page.locator("#rosterDrawer [data-roster-sc]").count()) === want, "bam giao vien mo ngan keo liet ke hoc vien cua giao vien do: " + (await page.textContent("#rosterDrawer")).slice(0, 200)); } await shot(page, "admin-teacher-students");
-await page.click("#rosterDrawer [data-roster-sc=ES112] button"); await page.waitForSelector("#dossier[open]"); ok(true, "mo ho so tu ngan keo hoc vien cua giao vien"); await page.click("#dossier button:has-text('Đóng')");
+await page.click("#rosterDrawer [data-roster-sc=ES112] button"); await page.waitForSelector("#dossierInline"); ok(true, "mo ho so tu ngan keo hoc vien cua giao vien"); await page.click("#dossierClose");
 await page.click("nav button[data-nav=agencies]"); await page.waitForSelector("tr[data-id=KEEP] [data-drill]"); await page.click("tr[data-id=KEEP] [data-drill]"); await page.waitForSelector("#rosterDrawer [data-roster-sc]");
 ok((await page.locator("#rosterDrawer [data-roster-sc=ES112]").count()) === 1 && (await page.locator("#rosterDrawer [data-roster-sc]").count()) === (await fdb.collection("students").where("agencyId", "==", "KEEP").get()).size, "bam agency mo ngan keo liet ke hoc vien cua agency do");
 await page.click("#rosterClose");

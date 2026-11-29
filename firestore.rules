@@ -63,6 +63,8 @@ service cloud.firestore {
         || (isTeacher() && request.auth.token.teacherId in resource.data.teacherIds)
         || (isAgency() && resource.data.agencyId == request.auth.token.agencyId);
       allow write: if isAdmin();
+      // Giao vien duoc cap nhat DUY NHAT ghi chu ve hoc vien cua minh (tab General cua ho so lop)
+      allow update: if isTeacher() && request.auth.token.teacherId in resource.data.teacherIds && onlyChanges(['teacherNotes']);
     }
 
     // Goi hoc. Hoa don/da thu KHONG nam o day (nam o /billing) de giao vien khong thay.
@@ -74,6 +76,24 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     match /billing/{id}  { allow read, write: if isAdmin(); }
+
+    // Hoc phi theo goi hoc (tong tien, cac dot da dong, han dong): admin nhap; hoc vien xem cua minh; agency xem hoc vien cua minh.
+    // Giao vien KHONG xem duoc. Hoa hong agency tinh tren trinh duyet tu agencies/{id}.commissionRate, hoc vien khong thay.
+    match /tuition/{id} {
+      allow read: if isAdmin()
+        || (isStudent() && resource.data.sc == request.auth.token.sc)
+        || (isAgency() && resource.data.agencyId == request.auth.token.agencyId);
+      allow write: if isAdmin();
+    }
+
+    // Phu cap luong theo thang (admin nhap), giao vien xem cua minh
+    match /allowances/{id} {
+      allow read: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.token.teacherId);
+      allow write: if isAdmin();
+    }
+
+    // Trang thai da doc / chua doc thong bao cua tung tai khoan: moi nguoi chi doc va ghi doc cua minh
+    match /noticeReads/{uid} { allow read, write: if signedIn() && me() == uid; }
 
     // ---------- lich tuan lap lai cua giao vien (luoi lich): chi admin sua, giao vien xem lich cua minh ----------
     match /schedule/{teacherId} {

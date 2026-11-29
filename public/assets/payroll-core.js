@@ -18,7 +18,8 @@ export function sessionPay(s, rates) {
 }
 export const monthRange = (ym) => { const [y, m] = ym.split("-").map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return { from: `${ym}-01`, to: `${ym}-${String(last).padStart(2, "0")}` }; };
 // sessions: buoi trong ky; teachers: [{id, name, rate25...}]; config: {rate_25:{value}}
-export function computePayroll({ sessions, teachers, config }) {
+// allowances: { [teacherId]: {amount, note} } phụ cấp admin nhập theo tháng, cộng thêm vào lương buổi học
+export function computePayroll({ sessions, teachers, config, allowances = {} }) {
   const tmap = Object.fromEntries(teachers.map((t) => [t.id, t])), out = new Map();
   for (const s of [...sessions].sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")))) {
     const tid = s.teacherId || "";
@@ -28,9 +29,11 @@ export function computePayroll({ sessions, teachers, config }) {
     if (p.status === "Present") row.present++; else if (p.status === "Absent") row.absent++; else if (p.status === "Cancelled") row.cancelled++; else row.unreported++;
     if (s.locked) row.locked++;
   }
+  for (const [tid, a] of Object.entries(allowances)) if (num(a?.amount) && !out.has(tid)) out.set(tid, { teacherId: tid, name: tmap[tid]?.name || tid, total: 0, present: 0, absent: 0, cancelled: 0, unreported: 0, locked: 0, lines: [] });
+  for (const row of out.values()) { row.allowance = num(allowances[row.teacherId]?.amount) ?? 0; row.allowanceNote = allowances[row.teacherId]?.note || ""; row.grand = row.total + row.allowance; }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 export const payrollCsv = (rows, label) => "﻿" + [["Kỳ", "Giáo viên", "Ngày", "Giờ", "Phút", "Học viên", "Trạng thái", "Lương"].map(q).join(",")]
   .concat(rows.flatMap((r) => r.lines.map((l) => [label, r.name, l.date, l.time, l.minutes, l.scs.join("+"), l.status || "Chưa điểm danh", l.amount].map(q).join(","))))
-  .concat(rows.map((r) => [label, r.name, "TỔNG", "", "", "", "", r.total].map(q).join(","))).join("\n");
+  .concat(rows.flatMap((r) => [[label, r.name, "PHỤ CẤP", "", "", "", r.allowanceNote || "", r.allowance || 0], [label, r.name, "TỔNG", "", "", "", "", r.grand ?? r.total]].map((x) => x.map(q).join(",")))).join("\n");

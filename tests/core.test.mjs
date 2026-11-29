@@ -306,3 +306,27 @@ test("danh gia cuoi RC: kiem tra diem va tao ban ghi", () => {
   assert.equal(b.kind, "Entrance"); assert.equal(b.total, 6.5); assert.equal(b.scores["Band Score"], 6.5); assert.equal(b.level, "B2");
   assert.equal(EV.totalOf({ scores: { Speaking: 10, Listening: 10, Pronunciation: 10, Vocabulary: 10, Grammar: 10 } }, esl), 50);
 });
+
+// ---------- hoc phi, phu cap ----------
+import { computePayroll } from "../public/assets/payroll-core.js";
+import { paidOf, debtOf, statusOf, isOverdue, rateOf, commissionOf, totalsOf, validateTuition, lastPayment } from "../public/assets/tuition-core.js";
+test("tuition status, debt, commission", () => {
+  const none = { totalFee: 10000000, installments: [] }, part = { totalFee: 10000000, installments: [{ amount: 4000000, date: "2026-11-02" }, { amount: 1000000, date: "2026-11-20" }] }, full = { totalFee: 5000000, installments: [{ amount: 5000000, date: "2026-11-01" }] };
+  assert.equal(statusOf(none), "pending"); assert.equal(statusOf(part), "partial"); assert.equal(statusOf(full), "paid");
+  assert.equal(paidOf(part), 5000000); assert.equal(debtOf(part), 5000000); assert.equal(debtOf(full), 0); assert.equal(lastPayment(part), "2026-11-20");
+  assert.equal(statusOf({ totalFee: 0, installments: [] }), "pending");
+  assert.equal(isOverdue({ ...part, dueDate: "2026-11-10" }, "2026-11-29"), true); assert.equal(isOverdue({ ...full, dueDate: "2026-11-10" }, "2026-11-29"), false); assert.equal(isOverdue({ ...part }, "2026-11-29"), false);
+  assert.equal(rateOf({}), 15); assert.equal(rateOf({ commissionRate: 20 }), 20); assert.equal(rateOf({ commissionRate: 0 }), 0); assert.equal(rateOf({ commissionRate: "" }), 15); assert.equal(rateOf({ commissionRate: 150 }), 15);
+  assert.deepEqual(commissionOf(part, 15), { estimated: 1500000, reconciled: 750000 });
+  const t = totalsOf([none, part, full], 15); assert.equal(t.totalFee, 25000000); assert.equal(t.paid, 10000000); assert.equal(t.debt, 15000000); assert.equal(t.ratio, 40); assert.equal(t.estimated, 3750000);
+});
+test("tuition validation", () => {
+  assert.equal(validateTuition({ totalFee: 100, installments: [{ amount: 50, date: "2026-11-01" }] }).length, 0);
+  assert.equal(validateTuition({ totalFee: 0, installments: [] }).length, 1);
+  assert.equal(validateTuition({ totalFee: 100, installments: [{ amount: 0, date: "" }] }).length, 2);
+});
+test("payroll allowance adds to total and creates row for teacher without sessions", () => {
+  const rows = computePayroll({ sessions: [{ id: "a", date: "2026-11-02", time: "09:00", minutes: 50, teacherId: "T1", scs: ["S1"], attendance: { S1: "Present" } }], teachers: [{ id: "T1", name: "A" }, { id: "T2", name: "B" }], config: {}, allowances: { T1: { amount: 50, note: "thuong" }, T2: { amount: 30 } } });
+  assert.equal(rows.length, 2); const a = rows.find((r) => r.teacherId === "T1"), b = rows.find((r) => r.teacherId === "T2");
+  assert.equal(a.total, 200); assert.equal(a.allowance, 50); assert.equal(a.grand, 250); assert.equal(b.total, 0); assert.equal(b.grand, 30);
+});

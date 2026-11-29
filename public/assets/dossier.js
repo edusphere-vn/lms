@@ -7,19 +7,9 @@ import { isCounted } from "./rc-core.js";
 import { RUBRICS } from "./defaults.js";
 import { CEFR_CRITERION_RANGES, EVAL_STATUS, evalSpec, computeResult, validateScores, makeEvaluation, evalId, kindOf, totalOf, levelOf } from "./eval-core.js";
 
-const h = (tag, attrs = {}, ...kids) => {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) { if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v); }
-  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
-  return el;
-};
+import { h, dmy, dm, endTime, byTime, todayIso, safeUrl } from "./dom.js";
 export const STATUSES = [["", "Chưa điểm danh"], ["Present", "Có mặt (Present)"], ["Absent", "Vắng (Absent)"], ["Cancelled", "Hủy, sẽ học bù (Cancelled)"]];
 export const STATUS_LABEL = { Present: ["Có mặt", "ok"], Absent: ["Vắng", "warn"], Cancelled: ["Hủy", "bad"], "": ["Chưa điểm danh", "info"] };
-const dmy = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : "");
-const dm = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : "");
-const endTime = (t, min) => { const m = Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + min; return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
-const byTime = (a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || ""));
-const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 export const rcOf = (s, sc) => s.rc?.[sc] || (s.scs?.[0] === sc && s.rcNo ? { no: s.rcNo, seq: s.rcSeq } : null);
 
 // Nhờ Worker tính lại số RC sau khi lưu (giáo viên không đọc được buổi của giáo viên khác). Lỗi thì bỏ qua.
@@ -46,7 +36,7 @@ export function mountDossier(ctx, scs, container, opts = {}) {
   run(root, ctx, scs, { head: false, ...opts });
 }
 
-function run(root, ctx, scs, { focusId, head, onClose }) {
+function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng" }) {
   const { db, user, role, students, sessions, courseOf, evaluations } = ctx;
   const canEditSessions = role === "teacher" || role === "admin", canEval = canEditSessions, canApprove = role === "admin";
   const tname = (id) => ctx.teachers?.[id] || "";
@@ -197,11 +187,26 @@ function run(root, ctx, scs, { focusId, head, onClose }) {
         return x ? h("button", { type: "button", class: "attcell " + (x.s.attendance[sc] === "Absent" ? "warn" : "ok"), title: STATUS_LABEL[x.s.attendance[sc]]?.[0] || "", onclick: () => { tab = "rc" + (no || ""); render(x.s.id); } }, h("b", {}, i + 1), h("span", {}, dm(x.s.date)), h("em", {}, x.s.attendance[sc] === "Absent" ? "ABSENT" : "PRESENT"))
           : h("div", { class: "attcell empty" }, h("b", {}, i + 1)); })))));
   }
+  // Mục tiêu học tập (admin nhập ở form học viên) và ghi chú của giáo viên (giáo viên và admin sửa được, học viên và agency chỉ xem)
+  function goalsAndNotes(st) {
+    const canNote = role === "teacher" || role === "admin";
+    const msg = h("span", { class: "note", id: "noteMsg" }), ta = h("textarea", { id: "teacherNotes", rows: "3", placeholder: "Ghi chú về học viên: điểm mạnh, điểm cần lưu ý, cách học phù hợp..." }, st.teacherNotes || "");
+    const save = h("button", { type: "button", class: "p", id: "noteSave", onclick: async (e) => {
+      e.target.disabled = true; msg.className = "note"; msg.textContent = "Đang lưu...";
+      try { await updateDoc(doc(db, "students", sc), { teacherNotes: ta.value.trim() }); st.teacherNotes = ta.value.trim(); msg.textContent = "Đã lưu ghi chú."; }
+      catch (err) { msg.className = "msg err"; msg.textContent = "Không lưu được: " + (err.code || err.message); }
+      e.target.disabled = false; } }, "Lưu ghi chú");
+    return h("div", { class: "pillrow", style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:14px;align-items:start" },
+      h("div", { class: "kv", id: "goalBox", style: "display:block" }, h("span", { class: "k" }, "Mục tiêu học tập"), h("p", { style: "margin:4px 0 0;font-weight:700" }, st.targetScore || "Chưa đặt mục tiêu"), st.objectives ? h("p", { class: "note", style: "white-space:pre-wrap;margin:6px 0 0" }, st.objectives) : null),
+      h("div", { class: "dossier-note-box", id: "noteBox" }, h("span", { class: "k", style: "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary)" }, "Ghi chú của giáo viên"),
+        canNote ? [ta, h("div", { class: "row", style: "margin-top:8px" }, msg, save)] : h("p", { id: "noteRead", style: "white-space:pre-wrap;margin:6px 0 0" }, st.teacherNotes || "Chưa có ghi chú.")));
+  }
   function general() {
     const enr = courseOf[sc], st = students[sc] || {}, tn = [...new Set(mine().map((s) => tname(s.teacherId)).filter(Boolean))].join(", ");
     return h("div", {},
       h("div", { class: "kv" }, [["Học viên", st.fullName || sc], ["Mã học viên", sc], ["Khóa học", enr?.courseId || "—"], ["Gói học", enr && (enr.startDate || enr.endDate) ? `${dmy(enr.startDate) || "?"} - ${dmy(enr.endDate) || "?"}${enr.status ? " (" + enr.status + ")" : ""}` : "—"], tn ? ["Giáo viên", tn] : null,
-        ["Link lớp", /^https:\/\/\S+$/.test(st.meetLink || "") ? h("a", { href: st.meetLink, target: "_blank", rel: "noopener noreferrer" }, "Vào lớp") : "—"]].filter(Boolean).map(([k, v]) => h("div", {}, h("span", { class: "k" }, k), h("span", {}, v)))),
+        ["Link lớp", safeUrl(st.meetLink) ? h("a", { href: st.meetLink, target: "_blank", rel: "noopener noreferrer" }, "Vào lớp") : "—"]].filter(Boolean).map(([k, v]) => h("div", {}, h("span", { class: "k" }, k), h("span", {}, v)))),
+      goalsAndNotes(st),
       h("h4", {}, "Student's Level"), levelTable(), editNo != null ? evalForm(editNo) : null,
       h("h4", {}, "Comparison Table"), comparison(),
       h("h4", {}, `Attendance (${counted().length} buổi tính)`), attendanceGrid());
@@ -229,7 +234,7 @@ function run(root, ctx, scs, { focusId, head, onClose }) {
       head ? h("div", { class: "dhead" }, h("div", { class: "avatar" }, (st.fullName || sc).trim().charAt(0).toUpperCase()),
         h("div", { style: "flex:1;min-width:0" }, h("h3", { style: "margin:0" }, st.fullName || sc), h("div", { class: "note" }, `${sc}${enr?.courseId ? " · " + enr.courseId : ""} · ${cnt} buổi đã học`)),
         scs.length > 1 ? h("select", { id: "dossierPick", style: "width:auto", onchange: (e) => { sc = e.target.value; tab = null; editNo = null; render(); } }, scs.map((x) => h("option", { value: x, selected: x === sc }, students[x]?.fullName || x))) : null,
-        onClose ? h("button", { type: "button", class: "s", onclick: onClose }, "Đóng") : null) : null,
+        onClose ? h("button", { type: "button", class: "s", id: "dossierClose", onclick: onClose }, closeLabel) : null) : null,
       h("div", { class: "dtabs" }, tabs.map(([k, l]) => h("button", { type: "button", "data-dtab": k, "aria-current": String(k === tab), onclick: () => { tab = k; editNo = null; render(); } }, l))),
       h("div", { class: "dbody", id: "dossierBody" }, h("div", { class: "msg ok", "data-flash": "", hidden: true, role: "status" }), body)].filter(Boolean));
     if (focus) root.querySelector(`[data-id="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "center" });

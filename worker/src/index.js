@@ -2,11 +2,13 @@
 //   POST /api/users/create  { username, password, role, displayName?, teacherId?, sc?, agencyId? }
 //   POST /api/users/reset   { uid, password }
 //   POST /api/sessions/recompute-rc { sessionId }   (admin hoac giao vien cua buoi do: tinh lai so RC cua cac hoc vien trong buoi)
+//   POST /api/reports/draft-comment { sessionId }   (admin, hoac giao vien cua buoi do: AI viet NHAP nhan xet, khong luu)
 //   POST /api/users/delete  { uid }   (xoa tai khoan dang nhap va users/{uid}; khong cho admin tu xoa minh)
 // Chi admin (ID token Firebase co claim role=admin) duoc goi.
 // Bien moi truong: PROJECT_ID, ALLOWED_ORIGINS, secret FIREBASE_SERVICE_ACCOUNT (JSON).
 
 import { recomputeRc } from "./rc-core.js";
+import { buildDraftInput, textOf } from "./ai-draft-core.js";
 
 const ROLES = ["admin", "teacher", "student", "agency"];
 const AUTH_DOMAIN = "lms.edusphere.vn";
@@ -161,8 +163,31 @@ async function recomputeRcRoute(env, b, claims) {
   return { updated: updates.length, rc: me.rc, rcNo: me.rcNo, rcSeq: me.rcSeq };
 }
 
-const ROUTES = { "/api/users/create": createUser, "/api/users/reset": resetPassword, "/api/users/delete": deleteUser, "/api/sessions/recompute-rc": recomputeRcRoute };
-const TEACHER_OK = new Set(["/api/sessions/recompute-rc"]);   // cac route con lai chi admin
+// AI viết nháp nhận xét buổi học. Không ghi Firestore: giáo viên đọc, sửa rồi tự lưu.
+// Cần secret ANTHROPIC_API_KEY (npx wrangler secret put ANTHROPIC_API_KEY). Model đặt trong biến DRAFT_MODEL.
+async function draftCommentRoute(env, b, claims) {
+  const id = String(b.sessionId || "");
+  if (!/^[A-Za-z0-9_.-]{3,128}$/.test(id)) throw new HttpError(400, "sessionId không hợp lệ");
+  if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "Chưa cấu hình khóa AI trên máy chủ");
+  const session = decodeDoc(await google(env, `${FS(env)}/sessions/${id}`, "GET"));
+  if (claims.role === "teacher" && (!claims.teacherId || session.teacherId !== claims.teacherId)) throw new HttpError(403, "Không phải buổi học của bạn");
+  const sc = (session.scs || [])[0];
+  if (!sc || (session.scs || []).length !== 1) throw new HttpError(400, "Chỉ viết nháp cho buổi một học viên");
+  const student = await google(env, `${FS(env)}/students/${sc}`, "GET").then(decodeDoc).catch(() => null);
+  const input = buildDraftInput({ session, student, course: null, rc: null });
+  const resp = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: env.DRAFT_MODEL || "claude-sonnet-5-5", max_tokens: 400, system: input.system, messages: [{ role: "user", content: input.user }] }),
+  });
+  if (!resp.ok) throw new HttpError(502, "AI tạm thời không trả lời, thử lại sau");
+  const draft = textOf(await resp.json());
+  if (!draft) throw new HttpError(502, "AI không trả về nội dung");
+  return { draft };
+}
+
+const ROUTES = { "/api/users/create": createUser, "/api/users/reset": resetPassword, "/api/users/delete": deleteUser, "/api/sessions/recompute-rc": recomputeRcRoute, "/api/reports/draft-comment": draftCommentRoute };
+const TEACHER_OK = new Set(["/api/sessions/recompute-rc", "/api/reports/draft-comment"]);   // cac route con lai chi admin
 
 export default {
   async fetch(request, env) {

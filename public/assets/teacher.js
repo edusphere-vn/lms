@@ -9,6 +9,7 @@ import { computePayroll, monthRange, ratesFor } from "./payroll-core.js";
 import { sessionStatus } from "./sessions-filter.js";
 import { isCounted } from "./rc-core.js";
 import { mountDossier, STATUSES, rcOf, refreshRc } from "./dossier.js";
+import { API_BASE } from "./firebase.js";
 import { h, dm, dmy, iso, endTime, vnd, pill, toast, downloadText, csvCell, safeUrl, initials } from "./dom.js";
 
 const mondayOf = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
@@ -168,7 +169,15 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
           s.reportedAt ? pill("Đã báo cáo", "emerald") : pill("Chưa báo cáo", "amber"),
           h("div", { class: "att" }, h("span", {}, "Điểm danh:"), attSelect(s))),
         h("div", { class: "report-fields" }, inp("topic", "Progress (giáo trình / chủ đề)", "Ví dụ: OXFORD DISCOVERY 1"), inp("lesson", "Academic Performance (bài học)", "Nội dung bài học, từ vựng, ngữ pháp"), inp("feedback", "Class Participation (nhận xét)", "Nhận xét tiến bộ và lỗi cần sửa..."),
-          h("div", { style: "display:flex;gap:6px" }, single ? h("button", { class: "btn btn-primary", type: "button", "data-quicksave": s.id, onclick: async (e) => {
+          h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, single ? h("button", { class: "btn btn-soft", type: "button", "data-ai-draft": s.id, title: "AI viết nháp nhận xét, bạn đọc và sửa trước khi lưu", onclick: async (e) => {
+            const b = e.currentTarget; b.disabled = true; msg.className = "note"; msg.textContent = "AI đang viết nháp...";
+            try {
+              const tok = await user.getIdToken(), r = await fetch(`${API_BASE}/api/reports/draft-comment`, { method: "POST", headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" }, body: JSON.stringify({ sessionId: s.id }) });
+              const out = await r.json(); if (!r.ok) throw new Error(out.error || "lỗi");
+              const box = el2.querySelector("[data-f=feedback]"); box.value = out.draft; msg.className = "note"; msg.textContent = "Đây là nháp của AI. Hãy đọc, sửa rồi bấm Lưu.";
+            } catch (err) { msg.className = "msg err"; msg.textContent = "Không lấy được nháp: " + err.message; }
+            b.disabled = false; } }, "✨ Nháp AI") : null,
+            single ? h("button", { class: "btn btn-primary", type: "button", "data-quicksave": s.id, onclick: async (e) => {
             const b = e.currentTarget; b.disabled = true; msg.className = "note"; msg.textContent = "Đang lưu...";
             const data = { reportedAt: Date.now() }; for (const f of ["topic", "lesson", "feedback"]) data[f] = el2.querySelector(`[data-f=${f}]`).value.trim();
             try { await updateDoc(doc(db, "sessions", s.id), data); Object.assign(s, data); toast("Đã lưu báo cáo buổi " + dm(s.date)); refreshBadges(); paint(); }

@@ -56,7 +56,7 @@ export async function renderDossiers(main, { db, alive = () => true, setBadge = 
   };
   for (const el of [tsel, csel, asel]) el.onchange = paint; search.oninput = paint;
   main.replaceChildren(h("div", { class: "bar" }, h("h2", {}, "Hồ sơ học viên"), count), qbox,
-    h("div", { class: "card" }, h("div", { class: "toolbar-row", style: "padding:14px 16px" }, search, tsel, csel, asel),
+    h("div", { class: "card" }, h("div", { class: "toolbar-row", style: "padding:14px 16px" }, h("div", { class: "filter-group" }, search, tsel, csel, asel)),
       h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Học viên", "Mã", "Khóa", "Giáo viên", "Agency", ""].map((t) => h("th", {}, t)))), tbody))));
   paintQueue(); paint();
   if (wanted) { const sc = wanted; wanted = null; await open(sc); }

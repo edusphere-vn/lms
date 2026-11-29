@@ -4,27 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Edusphere LMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/theme.css">
 </head>
 <body>
-  <header class="topbar"><h1>Edusphere LMS</h1><div class="user"><span id="who"></span><button class="s" id="out">Đăng xuất</button></div></header>
-  <div class="container"><main id="main"><p>Đang tải...</p></main></div>
+  <div id="app"><p class="note" style="padding:24px">Đang tải...</p></div>
+  <dialog id="dlg"></dialog>
   <script type="module">
     import { auth, db } from "./assets/firebase.js";
     import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
     import { doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
     import { startTeacher } from "./assets/teacher.js";
-    import { startStudent, startAgency } from "./assets/viewer.js";
-    document.getElementById("out").onclick = () => signOut(auth);
+    import { startStudent } from "./assets/student.js";
+    import { startAgency } from "./assets/agency.js";
+    const root = document.getElementById("app"), onSignOut = () => signOut(auth);
+    const fail = (text) => { root.replaceChildren(Object.assign(document.createElement("p"), { className: "msg err", textContent: text, style: "margin:24px" }), Object.assign(document.createElement("button"), { className: "btn btn-secondary", id: "out", textContent: "Đăng xuất", onclick: onSignOut })); };
     onAuthStateChanged(auth, async (u) => {
       if (!u) { location.href = "index.html"; return; }
       const p = (await getDoc(doc(db, "users", u.uid))).data();
       if (p?.role === "admin") { location.replace("admin.html"); return; }
-      document.getElementById("who").textContent = p?.displayName || u.email;
-      const main = document.getElementById("main");
-      if (p?.role === "teacher" && p.teacherId) { try { await startTeacher({ db, profile: p, main, user: u }); } catch (e) { main.textContent = "Không tải được lịch: " + e.message; } }
-      else if (p?.role === "student" || p?.role === "agency") { try { await (p.role === "student" ? startStudent : startAgency)({ db, user: u, profile: p, main }); } catch (e) { main.textContent = "Không tải được báo cáo: " + (e.code || e.message); } }
-      else main.textContent = `Giao diện cho vai trò ${p?.role || "này"} đang được xây dựng.`;
+      if (p?.role === "teacher" && p.teacherId) { try { await startTeacher({ db, profile: p, root, user: u, onSignOut }); } catch (e) { fail("Không tải được lịch: " + e.message); } }
+      else if (p?.role === "student" || p?.role === "agency") { try { await (p.role === "student" ? startStudent : startAgency)({ db, user: u, profile: p, root, onSignOut }); } catch (e) { fail("Không tải được báo cáo: " + (e.code || e.message)); } }
+      else fail(`Giao diện cho vai trò ${p?.role || "này"} đang được xây dựng.`);
     });
   </script>
 </body>

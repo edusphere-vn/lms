@@ -23,7 +23,7 @@ await page.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firesto
 let apiBody = null;
 await page.route("https://edusphere-lms-api.eduspherevn.workers.dev/**", async (r) => { apiBody = { url: r.request().url(), auth: r.request().headers().authorization, body: JSON.parse(r.request().postData()) }; await r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ uid: "x", username: "alden" }) }); });
 page.setDefaultTimeout(8000);
-const SHOTS = process.env.SHOTS; const shot = async (pg, name) => { if (SHOTS) await pg.screenshot({ path: `${SHOTS}/${name}.png` }); };
+const SHOTS = process.env.SHOTS; const shot = async (pg, name) => { if (SHOTS) { await pg.waitForTimeout(500); await pg.screenshot({ path: `${SHOTS}/${name}.png` }); } };
 process.on('uncaughtException', async (e) => { console.log('ERRORS', errors.slice(0,5)); try { console.log((await page.locator('body').innerText()).slice(0,600)); if (SHOTS) await page.screenshot({ path: SHOTS + '/fail.png' }); } catch {} console.log('UNCAUGHT', e.message.split('\n').slice(0,3).join(' | '), (e.stack.match(/admin.e2e.mjs:\d+/) || [])[0]); process.exit(2); });
 let pass = 0; const ok = (c, m) => { if (c) pass++; else { console.log("FAIL:", m); process.exitCode = 1; } };
 
@@ -260,6 +260,7 @@ await fdb.doc("sessions/ES112_2026-11-23").update({ rcNo: 1, rcSeq: 7 });   // s
 const tUser = await getAuth().createUser({ email: "t2@lms.edusphere.vn", password: "gv-mat-khau-1", displayName: "Miles" });
 await getAuth().setCustomUserClaims(tUser.uid, { role: "teacher", teacherId: "T2" });
 await fdb.doc(`users/${tUser.uid}`).set({ username: "t2", displayName: "Miles", role: "teacher", teacherId: "T2", mustChangePassword: false });
+const ymNow = new Date().toISOString().slice(0, 7); await fdb.doc(`allowances/T2_${ymNow}`).set({ teacherId: "T2", ym: ymNow, amount: 50000 });
 const ctx2 = await browser.newContext(); const tp = await ctx2.newPage(); const terrors = []; tp.on("pageerror", (e) => terrors.push(e.message));
 await ctx2.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
 await tp.goto("http://localhost:5173/index.html"); await tp.fill("#username", "t2"); await tp.fill("#password", "gv-mat-khau-1"); await tp.click("#loginForm button");
@@ -267,53 +268,61 @@ await tp.waitForURL("**/app.html**"); await tp.goto("http://localhost:5173/app.h
 ok((await tp.textContent("#weekLabel")).startsWith("23/11") && (await tp.textContent(".srow")).includes("Pham Thanh Thuy B") && (await tp.textContent(".srow")).includes("08:00-08:50"), "giao vien thay buoi cua minh: " + await tp.textContent("main"));
 ok((await tp.locator(".srow").count()) === 1, "chi thay buoi cua minh trong tuan");
 await shot(tp, "teacher-report"); await tp.click("[data-tab=dashboard]"); await tp.waitForSelector("#studentCards"); await shot(tp, "teacher-dashboard");
-ok((await tp.locator("#tStats .stat-card").count()) === 5 && (await tp.textContent("#studentCards")).includes("Pham Thanh Thuy B") && (await tp.locator("#studentCards .scard").count()) >= 1, "giao vien thay tong quan va the hoc vien");
+ok((await tp.locator("#tStats .kpi-card").count()) === 4 && (await tp.textContent("#studentCards")).includes("Pham Thanh Thuy B") && (await tp.locator("#studentCards .stu-card").count()) >= 1, "giao vien thay tong quan va the hoc vien");
 await tp.click("[data-tab=payroll]"); await tp.waitForSelector("#payHint"); await shot(tp, "teacher-payroll");
-ok((await tp.locator("#payStats .stat-card").count()) === 5, "tab Tinh luong co the so lieu"); ok((await tp.locator("tr[data-id]").count()) >= 0, "tab Tinh luong co bang");
+ok((await tp.locator("#payStats .kpi-card").count()) === 4 && (await tp.textContent("#payStats")).includes("50.000"), "tab Tinh luong co the so lieu va phu cap admin nhap: " + await tp.textContent("#payStats")); ok((await tp.locator("tr[data-id]").count()) >= 0, "tab Tinh luong co bang");
 await tp.click("[data-tab=schedule]"); await tp.waitForSelector("#gridView td.cell"); await shot(tp, "teacher-grid");
 ok((await tp.textContent("#gridView")).includes("Pham Thanh Thuy B") && (await tp.locator("#gridView input, #gridView textarea").count()) === 0 && (await tp.locator("#gridView td.cell.esl").count()) >= 1, "giao vien thay luoi lich chi xem (khong o nhap)");
 await tp.click("[data-tab=notices]"); await tp.waitForSelector("#noticesList");
 ok((await tp.textContent("#noticesList")).includes("Chao tat ca") && (await tp.textContent("#noticesList")).includes("Cho giao vien") && !(await tp.textContent("#noticesList")).includes("Chi hoc vien") && !(await tp.textContent("#noticesList")).includes("Da an"), "giao vien chi thay thong bao danh cho minh: " + await tp.textContent("#noticesList"));
-await shot(tp, "teacher-schedule"); await tp.click("[data-tab=materials]"); await tp.waitForSelector("#teacherMaterials"); 
-ok((await tp.textContent("#teacherMaterials")).includes("Unit 1 slides") && (await tp.textContent("#teacherMaterials")).includes("Chi giao vien"), "giao vien thay thu vien tai lieu");
+ok((await tp.textContent("#appNav [data-badge=notices]")).trim() === "2", "huy hieu thong bao chua doc cua giao vien = 2");
+await tp.click("[data-notice=N1]"); await tp.waitForFunction(() => document.querySelector("#appNav [data-badge=notices]").textContent.trim() === "1");
+await tp.waitForFunction(async () => true); { let rd = null; for (let k = 0; k < 20 && !rd; k++) { rd = (await fdb.doc(`noticeReads/${tUser.uid}`).get()).data(); if (!rd) await new Promise((r) => setTimeout(r, 200)); } ok(rd && rd.read.N1 > 0 && !rd.read.N2, "luu trang thai da doc thong bao theo tai khoan: " + JSON.stringify(rd)); }
+await tp.click("#nfUnread"); ok((await tp.locator("[data-notice]").count()) === 1 && (await tp.locator("[data-notice=N2]").count()) === 1, "loc chua doc chi con thong bao N2");
+await tp.click("#nfReadAll"); await tp.waitForFunction(() => document.querySelector("#appNav [data-badge=notices]").hidden); ok(true, "danh dau tat ca da doc");
+await shot(tp, "teacher-schedule"); await tp.click("[data-tab=materials]"); await tp.waitForSelector("#materials");
+ok((await tp.textContent("#materials")).includes("Unit 1 slides") && (await tp.textContent("#materials")).includes("Chi giao vien"), "giao vien thay thu vien tai lieu");
 await tp.click("[data-tab=report]"); await tp.waitForSelector(".srow");
 await tp.fill("#tSearch", "zzzz"); ok((await tp.locator(".srow").count()) === 0, "giao vien loc theo hoc vien"); await tp.fill("#tSearch", "");
 ok((await tp.locator(".srow").count()) === 1, "xoa loc hien lai buoi");
 await tp.selectOption("#tStatus", "done"); ok((await tp.locator(".srow").count()) === 0, "loc da bao cao: chua co buoi nao"); await tp.selectOption("#tStatus", "");
 // mo ho so lop tu lich day, kiem tra thong tin, roi bao cao trong ho so
-await tp.click("[data-tab=schedule]"); await tp.click("#gridView td.cell.clickable >> nth=0"); await tp.waitForSelector("#dossier[open]");
-ok((await tp.textContent("#dossier")).includes("Pham Thanh Thuy B") && (await tp.locator("#dossier [data-dtab=general]").count()) === 1, "bam ten tren lich mo ho so lop (General)"); await shot(tp, "teacher-dossier"); await tp.click("#dossier button:has-text('Đóng')");
-await tp.click("[data-tab=report]"); await tp.click(".srow button:has-text('Báo cáo')"); await tp.waitForSelector("#dossier article.session[data-id=ES112_2026-11-23]");
-await tp.selectOption("#dossier article.session[data-id=ES112_2026-11-23] select", "Present"); await tp.fill("#dossier article.session[data-id=ES112_2026-11-23] textarea[data-f=topic]", "OXFORD 1"); await tp.fill("#dossier article.session[data-id=ES112_2026-11-23] textarea[data-f=lesson]", "<i>Unit 1</i>"); await tp.fill("#dossier article.session[data-id=ES112_2026-11-23] textarea[data-f=feedback]", "Tot");
-await tp.click("#dossier article.session[data-id=ES112_2026-11-23] button.p"); await tp.waitForSelector("#dossier article.session[data-id=ES112_2026-11-23].done");
+await tp.click("[data-tab=schedule]"); await tp.click("#gridView td.cell.clickable >> nth=0"); await tp.waitForSelector("#dossierInline");
+ok((await tp.textContent("#dossierInline")).includes("Pham Thanh Thuy B") && (await tp.locator("#dossierInline [data-dtab=general]").count()) === 1, "bam ten tren lich mo ho so lop (General)"); await shot(tp, "teacher-dossier"); await tp.click("#dossierClose");
+await tp.click("[data-tab=report]"); await tp.click(".srow button:has-text('Báo cáo')"); await tp.waitForSelector("#dossierInline article.session[data-id=ES112_2026-11-23]");
+await tp.selectOption("#dossierInline article.session[data-id=ES112_2026-11-23] select", "Present"); await tp.fill("#dossierInline article.session[data-id=ES112_2026-11-23] textarea[data-f=topic]", "OXFORD 1"); await tp.fill("#dossierInline article.session[data-id=ES112_2026-11-23] textarea[data-f=lesson]", "<i>Unit 1</i>"); await tp.fill("#dossierInline article.session[data-id=ES112_2026-11-23] textarea[data-f=feedback]", "Tot");
+await tp.click("#dossierInline article.session[data-id=ES112_2026-11-23] button.p"); await tp.waitForSelector("#dossierInline article.session[data-id=ES112_2026-11-23].done");
 const rep = (await fdb.doc("sessions/ES112_2026-11-23").get()).data();
 ok(rep.attendance.ES112 === "Present" && rep.topic === "OXFORD 1" && rep.lesson === "<i>Unit 1</i>" && rep.feedback === "Tot" && rep.reportedAt > 0 && rep.teacherId === "T2", "giao vien diem danh va luu bao cao");
-ok((await tp.locator("#dossier i").count()) === 0, "khong chen HTML trong ho so lop");
+ok((await tp.locator("#dossierInline i").count()) === 0, "khong chen HTML trong ho so lop");
 // EVALUATION cuoi RC: khoa cua hoc vien la IELTS_SP, 4 tieu chi toi da 9, Band = trung binh lam tron 0.5
-const IE = ["Fluency and Coherence", "Lexical Resource", "Grammatical Range and Accuracy", "Pronunciation"], sc_ = (k) => `#dossier [data-score="${k}"]`;
-await tp.click("#dossier [data-dtab=rc1]"); await tp.waitForSelector("#dossier [data-eval-form='1']"); await tp.locator("#dossier [data-eval-form='1']").scrollIntoViewIfNeeded(); await shot(tp, "teacher-evaluation");
-ok((await tp.locator("#dossier [data-score]").count()) === 4 && (await tp.textContent("#dossier [data-eval-form='1']")).includes("Fluency and Coherence (9)") && (await tp.textContent("#dossier [data-eval-form='1']")).includes("General Review"), "RC co form EVALUATION dung tieu chi IELTS (4 x 9)");
-await tp.click("#dossier [data-evsave=Submitted]"); ok((await tp.textContent("#dossier [data-eval-form='1'] .msg")).includes("Nhập đủ điểm"), "khong cho gui duyet khi thieu diem");
+const IE = ["Fluency and Coherence", "Lexical Resource", "Grammatical Range and Accuracy", "Pronunciation"], sc_ = (k) => `#dossierInline [data-score="${k}"]`;
+await tp.click("#dossierInline [data-dtab=rc1]"); await tp.waitForSelector("#dossierInline [data-eval-form='1']"); await tp.locator("#dossierInline [data-eval-form='1']").scrollIntoViewIfNeeded(); await shot(tp, "teacher-evaluation");
+ok((await tp.locator("#dossierInline [data-score]").count()) === 4 && (await tp.textContent("#dossierInline [data-eval-form='1']")).includes("Fluency and Coherence (9)") && (await tp.textContent("#dossierInline [data-eval-form='1']")).includes("General Review"), "RC co form EVALUATION dung tieu chi IELTS (4 x 9)");
+await tp.click("#dossierInline [data-evsave=Submitted]"); ok((await tp.textContent("#dossierInline [data-eval-form='1'] .msg")).includes("Nhập đủ điểm"), "khong cho gui duyet khi thieu diem");
 for (const [k, v] of [[IE[0], "5.5"], [IE[1], "5"], [IE[2], "5"], [IE[3], "4.5"]]) await tp.fill(sc_(k), v);
-ok((await tp.textContent("#dossier .evresult")).includes("5") && (await tp.textContent("#dossier .evresult")).includes("B1") && (await tp.inputValue("#dossier [data-f=band]")) === "5", "Band Score tu tinh 5.0 va level B1: " + await tp.textContent("#dossier .evresult"));
-await tp.fill(sc_(IE[3]), "10"); await tp.click("#dossier [data-evsave=Draft]"); ok((await tp.textContent("#dossier [data-eval-form='1'] .msg")).includes("điểm từ 0 đến 9"), "diem qua 9 bi tu choi");
-await tp.fill(sc_(IE[3]), "4.5"); await tp.fill("#dossier textarea[data-comment='General Review']", "<b>Tot</b> lam"); await tp.fill(`#dossier textarea[data-comment="${IE[0]}"]`, "Noi tu nhien");
-await tp.click("#dossier [data-evsave=Draft]"); await tp.waitForSelector("#dossier [data-evstatus=Draft]");
+ok((await tp.textContent("#dossierInline .evresult")).includes("5") && (await tp.textContent("#dossierInline .evresult")).includes("B1") && (await tp.inputValue("#dossierInline [data-f=band]")) === "5", "Band Score tu tinh 5.0 va level B1: " + await tp.textContent("#dossierInline .evresult"));
+await tp.fill(sc_(IE[3]), "10"); await tp.click("#dossierInline [data-evsave=Draft]"); ok((await tp.textContent("#dossierInline [data-eval-form='1'] .msg")).includes("điểm từ 0 đến 9"), "diem qua 9 bi tu choi");
+await tp.fill(sc_(IE[3]), "4.5"); await tp.fill("#dossierInline textarea[data-comment='General Review']", "<b>Tot</b> lam"); await tp.fill(`#dossierInline textarea[data-comment="${IE[0]}"]`, "Noi tu nhien");
+await tp.click("#dossierInline [data-evsave=Draft]"); await tp.waitForSelector("#dossierInline [data-evstatus=Draft]");
 { const e = (await fdb.doc("evaluations/ES112_1").get()).data(); ok(e && e.status === "Draft" && e.total === 5 && e.level === "B1" && e.teacherId === "T2" && e.kind === "Exam 1" && e.scores["Fluency and Coherence"] === 5.5 && e.scores["Band Score"] === 5 && e.comments["General Review"] === "<b>Tot</b> lam", "giao vien luu nhap danh gia: " + JSON.stringify(e)); }
-await tp.click("#dossier [data-evsave=Submitted]"); await tp.waitForSelector("#dossier [data-evstatus=Submitted]");
+await tp.click("#dossierInline [data-evsave=Submitted]"); await tp.waitForSelector("#dossierInline [data-evstatus=Submitted]");
 ok((await fdb.doc("evaluations/ES112_1").get()).data().status === "Submitted", "giao vien gui duyet danh gia");
-await tp.setViewportSize({ width: 1280, height: 1000 }); await tp.evaluate(() => document.querySelector("#dossier .evaluation").scrollIntoView({ block: "start" })); await shot(tp, "teacher-evaluation-filled"); await tp.setViewportSize({ width: 1280, height: 720 });
-ok((await tp.locator("#dossier [data-eval-form] b").count()) === 0, "khong chen HTML trong nhan xet");
+await tp.setViewportSize({ width: 1280, height: 1000 }); await tp.evaluate(() => document.querySelector("#dossierInline .evaluation").scrollIntoView({ block: "start" })); await shot(tp, "teacher-evaluation-filled"); await tp.setViewportSize({ width: 1280, height: 720 });
+ok((await tp.locator("#dossierInline [data-eval-form] b").count()) === 0, "khong chen HTML trong nhan xet");
 // tab General: bang cap do + nhap diem dau vao (Entrance)
-await tp.click("#dossier [data-dtab=general]"); await tp.waitForSelector("#levelTable");
+await tp.click("#dossierInline [data-dtab=general]"); await tp.waitForSelector("#levelTable");
+ok((await tp.textContent("#goalBox")).includes("Chưa đặt mục tiêu") && (await tp.locator("#noteSave").count()) === 1, "General co muc tieu (chua dat) va o ghi chu giao vien sua duoc");
+await tp.fill("#teacherNotes", "Ghi chu cua giao vien"); await tp.click("#noteSave"); await tp.waitForFunction(() => /Đã lưu ghi chú/.test(document.querySelector("#noteMsg")?.textContent || ""));
+{ const st = (await fdb.doc("students/ES112").get()).data(); ok(st.teacherNotes === "Ghi chu cua giao vien" && st.teacherIds.includes("T2") && st.fullName === "Pham Thanh Thuy B", "giao vien luu ghi chu, khong dung toi truong khac"); }
 ok((await tp.locator("#levelTable tbody tr").count()) === 6 && (await tp.textContent("#levelTable tr[data-remark='Exam 1']")).includes("5.5") && (await tp.textContent("#levelTable tr[data-remark='Exam 1']")).includes("B1") && (await tp.locator("#attendance .attcell").count()) >= 10, "General co bang Student's Level (Entrance, Exam 1-5) va luoi Attendance");
 await tp.setViewportSize({ width: 1280, height: 1500 }); await shot(tp, "teacher-general"); await tp.setViewportSize({ width: 1280, height: 720 });
 ok(await tp.locator("#levelTable [data-evedit='0']").isDisabled(), "diem dau vao da duyet (Approved) thi giao vien khong sua duoc");
-await tp.click("#levelTable [data-evedit='2']"); await tp.waitForSelector("#dossier [data-eval-form='2']");
+await tp.click("#levelTable [data-evedit='2']"); await tp.waitForSelector("#dossierInline [data-eval-form='2']");
 for (const k of IE) await tp.fill(sc_(k), "6");
-await tp.click("#dossier [data-evsave=Draft]"); await tp.waitForSelector("#levelTable tr[data-remark='Exam 2'] .badge");
+await tp.click("#dossierInline [data-evsave=Draft]"); await tp.waitForSelector("#levelTable tr[data-remark='Exam 2'] .badge");
 ok((await fdb.doc("evaluations/ES112_2").get()).data().kind === "Exam 2" && (await fdb.doc("evaluations/ES112_2").get()).data().total === 6, "giao vien nhap danh gia Exam 2 ngay o tab General");
-await tp.click("#dossier button:has-text('Đóng')"); ok((await tp.textContent("#weekCount")).includes("đã báo cáo 1"), "dem da bao cao");
+await tp.click("#dossierClose"); await tp.click("[data-tab=report]"); await tp.waitForSelector("#weekCount"); ok((await tp.textContent("#weekCount")).includes("đã báo cáo 1"), "dem da bao cao");
 await tp.goto("http://localhost:5173/app.html?week=2026-09-07"); await tp.waitForSelector(".empty");
 ok(terrors.length === 0, "trang giao vien khong loi JS: " + terrors.join(" | "));
 await ctx2.close();
@@ -330,25 +339,73 @@ await page.click("#dossierClose"); await page.waitForFunction(() => !document.qu
 ok(true, "hang cho duyet cap nhat sau khi duyet");
 
 // hoc vien dang nhap va xem bao cao cua minh
+await fdb.doc("students/ES112").set({ targetScore: "IELTS 7.0", objectives: "Nang Speaking len 7.0", teacherNotes: "Hoc vien cham chi" }, { merge: true });
+{ const d = new Date(); d.setDate(d.getDate() + 1); const tmr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  await fdb.doc(`sessions/ES112_${tmr}_1900`).set({ date: tmr, time: "19:00", minutes: 25, teacherId: "T2", scs: ["ES112"], agencyIds: [(await fdb.doc("students/ES112").get()).data().agencyId], attendance: {}, topic: "Part 2 practice" }); }
 const sUser = await getAuth().createUser({ email: "es112@lms.edusphere.vn", password: "hv-mat-khau-1", displayName: "Hoc Vien" });
 await getAuth().setCustomUserClaims(sUser.uid, { role: "student", sc: "ES112" });
 await fdb.doc(`users/${sUser.uid}`).set({ username: "es112", displayName: "Hoc Vien", role: "student", sc: "ES112", mustChangePassword: false });
 const ctx3 = await browser.newContext(); const sp = await ctx3.newPage(); const serrors = []; sp.on("pageerror", (e) => serrors.push(e.message));
 await ctx3.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
 await sp.goto("http://localhost:5173/index.html"); await sp.fill("#username", "es112"); await sp.fill("#password", "hv-mat-khau-1"); await sp.click("#loginForm button");
-await sp.waitForURL("**/app.html**"); await sp.waitForSelector("section.report", { timeout: 8000 }).catch(async () => { console.log("STUDENT FAIL:", await sp.textContent("main"), serrors.join(" | ")); process.exit(2); });
-ok((await sp.textContent("section.report")).includes("ES112") && (await sp.textContent("section.report")).includes("buổi"), "hoc vien xem duoc bao cao cua minh");
-await shot(sp, "student-schedule"); await sp.click("[data-tab=reports]"); await sp.waitForSelector("#reportsCard [data-dtab=general]");
-ok((await sp.locator("#reportsCard [data-evsave], #reportsCard textarea, #reportsCard [data-dtab=new]").count()) === 0, "hoc vien chi xem, khong co form nhap");
-await sp.click("#reportsCard [data-dtab=rc1]"); await sp.waitForSelector("#reportsCard [data-eval='1']");
-ok((await sp.textContent("#reportsCard [data-eval='1']")).includes("5.5") && (await sp.textContent("#reportsCard [data-eval='1']")).includes("B1") && (await sp.textContent("#reportsCard [data-eval='1']")).includes("Noi tu nhien"), "hoc vien xem danh gia da duyet (diem, level, nhan xet)");
-await sp.click("#reportsCard [data-dtab=general]"); ok((await sp.textContent("#levelTable tr[data-remark='Exam 1']")).includes("5.5") && (await sp.locator("#levelTable tr[data-remark='Exam 2'] td:nth-child(2)").textContent()) === "", "hoc vien thay bang cap do: Exam 1 (da duyet) co diem, Exam 2 (nhap) de trong");
-await sp.setViewportSize({ width: 1280, height: 1300 }); await shot(sp, "student-reports"); await sp.setViewportSize({ width: 1280, height: 720 }); await sp.click("[data-tab=materials]"); await sp.waitForSelector("#materials");
+const stuAgency = (await fdb.doc("students/ES112").get()).data().agencyId;
+const enr0 = (await fdb.collection("enrollments").where("sc", "==", "ES112").get()).docs[0].id;
+await fdb.doc(`tuition/${enr0}`).set({ sc: "ES112", agencyId: stuAgency, packageLabel: "IELTS Speaking 1-1 (30 buoi)", totalFee: 10000000, dueDate: "2026-12-30", installments: [{ receiptNo: "PT-001", date: "2026-11-02", amount: 4000000, method: "Chuyen khoan", note: "Dot 1" }] });
+await sp.waitForURL("**/app.html**"); await sp.waitForSelector("#studentHero", { timeout: 8000 }).catch(async () => { console.log("STUDENT FAIL:", await sp.textContent("body"), serrors.join(" | ")); process.exit(2); });
+ok((await sp.textContent("#studentHero")).includes("ES112") && (await sp.textContent("#studentHero")).includes("buổi"), "hoc vien xem duoc the thong tin cua minh (hero)");
+await sp.waitForSelector("#joinNow"); await shot(sp, "student-schedule");
+ok((await sp.getAttribute("#joinNow", "href")) === "https://meet.google.com/new-link" && (await sp.textContent("#nextSession")).includes("Part 2 practice") && (await sp.locator("#upcoming tbody tr").count()) === 1, "hoc vien thay buoi sap toi va nut Vao lop mo link Meet that: " + await sp.textContent("#nextSession"));
+ok((await sp.locator("#appNav [data-nav=tuition]").count()) === 1, "hoc vien co muc Hoc phi tren menu");
+await sp.click("[data-tab=reports]"); await sp.waitForSelector("#reportKpis");
+ok((await sp.locator("#reportKpis .kpi-card").count()) === 4 && (await sp.locator("[data-evsave], textarea, [data-dtab=new]").count()) === 0, "hoc vien chi xem, 4 chi so, khong co form nhap");
+await sp.click("[data-rtab=evaluations]"); await sp.waitForSelector("[data-eval='1']");
+ok((await sp.textContent("[data-eval='1']")).includes("5.5") && (await sp.textContent("[data-eval='1']")).includes("B1") && (await sp.textContent("[data-eval='1']")).includes("Noi tu nhien") && (await sp.locator("[data-eval='2']").count()) === 0, "hoc vien xem danh gia da duyet (diem, level, nhan xet), khong thay ban nhap Exam 2");
+await sp.click("[data-rtab=general]"); await sp.waitForSelector("#levelTable"); ok((await sp.textContent("#levelTable tr[data-remark='Exam 1']")).includes("5.5") && (await sp.locator("#levelTable tr[data-remark='Exam 2'] td:nth-child(2)").textContent()) === "", "hoc vien thay bang cap do: Exam 1 (da duyet) co diem, Exam 2 (nhap) de trong");
+ok((await sp.textContent("#goalBox")).includes("IELTS 7.0") && (await sp.textContent("#noteRead")).includes("cham chi") && (await sp.locator("#noteSave").count()) === 0, "General co muc tieu hoc tap va ghi chu giao vien (chi doc): " + await sp.textContent("#goalBox"));
+await sp.click("[data-rtab=sessions]"); await sp.waitForSelector("#sessionReports");
+ok((await sp.locator("#sessionReports [data-session]").count()) >= 1, "tab 1 liet ke buoi da hoc");
+await sp.setViewportSize({ width: 1280, height: 1300 }); await shot(sp, "student-reports"); await sp.setViewportSize({ width: 1280, height: 720 });
+await sp.click("[data-tab=tuition]"); await sp.waitForSelector("#tuitionKpis"); await shot(sp, "student-tuition");
+{ const t = await sp.textContent("#tuitionKpis"); ok(t.includes("10.000.000") && t.includes("4.000.000") && t.includes("6.000.000") && t.includes("Đóng một phần") && t.includes("Chưa hoàn thành"), "hoc vien thay hoc phi: tong, da dong, con lai, trang thai: " + t); }
+ok((await sp.textContent("[data-tuition]")).includes("PT-001") && (await sp.textContent("[data-tuition]")).includes("02/11/2026") && !/hoa hồng|commission/i.test(await sp.textContent("main")), "hoc vien thay dot dong, bien lai, han dong va khong thay hoa hong");
+await sp.click("[data-tab=materials]"); await sp.waitForSelector("#materials");
 ok((await sp.textContent("#materials")).includes("Unit 1 slides") && !(await sp.textContent("#materials")).includes("Chi giao vien"), "hoc vien chi thay tai lieu duoc phep: " + await sp.textContent("main"));
 await sp.click("[data-tab=notices]"); await sp.waitForSelector("#noticesList");
 ok((await sp.textContent("#noticesList")).includes("Chao tat ca") && (await sp.textContent("#noticesList")).includes("Chi hoc vien") && !(await sp.textContent("#noticesList")).includes("Cho giao vien"), "hoc vien thay thong bao danh cho minh");
 ok(serrors.length === 0, "trang hoc vien khong loi JS: " + serrors.join(" | "));
 await ctx3.close();
+
+// admin: hoc phi (them dot dong), phu cap luong; agency xem tai chinh va hoa hong
+await page.click("nav button[data-nav=tuition]"); await page.waitForSelector("tr[data-tuition]");
+ok((await page.textContent("#tuKpis")).includes("10.000.000") && (await page.textContent("tr[data-tuition]")).includes("Đóng một phần") && (await page.textContent("tr[data-tuition]")).includes("6.000.000"), "admin thay hoc phi: tong, con no, trang thai: " + await page.textContent("#tuKpis"));
+await page.click("[data-edit]"); await page.waitForSelector("#tuInst"); await page.click("#tuAddInst");
+await page.locator("#tuInst [data-inst]").nth(1).locator("input").nth(0).fill("PT-002"); await page.locator("#tuInst [data-inst]").nth(1).locator("input").nth(2).fill("6000000");
+ok((await page.textContent("#tuSum")).includes("Hoàn thành") || (await page.textContent("#tuSum")).includes("Đã hoàn thành"), "tong ket tu cap nhat khi nhap dot dong: " + await page.textContent("#tuSum"));
+await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+{ const t = (await fdb.doc(`tuition/${enr0}`).get()).data(); ok(t.installments.length === 2 && t.installments[1].receiptNo === "PT-002" && t.installments[1].amount === 6000000 && t.agencyId === stuAgency, "admin luu dot dong thu 2"); }
+ok((await page.textContent("tr[data-tuition]")).includes("Đã hoàn thành") && (await page.textContent("#tuKpis")).includes("100%"), "trang thai chuyen sang hoan thanh"); await shot(page, "admin-tuition");
+await page.click("#tuAdd"); await page.selectOption("#tuStudent", "ES112"); await page.selectOption("#tuEnroll", enr0); await page.fill("#tuFee", "5000000"); await page.click("dialog button[type=submit]");
+await page.waitForFunction(() => /^Gói học này đã có|đã có bản ghi/.test(document.querySelector("dialog .msg")?.textContent || "")); ok(true, "khong cho tao trung hoc phi cho cung mot goi"); await page.click("dialog button.s");
+await page.fill("#tuSearch", "zzzz"); ok((await page.locator("tr[data-tuition]").count()) === 0, "loc hoc phi theo ten"); await page.fill("#tuSearch", "");
+
+await fdb.doc(`agencies/${stuAgency}`).set({ commissionRate: 20 }, { merge: true });
+const aUser = await getAuth().createUser({ email: "agtest@lms.edusphere.vn", password: "ag-mat-khau-1", displayName: "Agency Test" });
+await getAuth().setCustomUserClaims(aUser.uid, { role: "agency", agencyId: stuAgency });
+await fdb.doc(`users/${aUser.uid}`).set({ username: "agtest", displayName: "Agency Test", role: "agency", agencyId: stuAgency, mustChangePassword: false });
+const ctx4 = await browser.newContext(); const ap = await ctx4.newPage(); const aerrors = []; ap.on("pageerror", (e) => aerrors.push(e.message));
+await ctx4.route(/gstatic\.com\/firebasejs\/11\.0\.2\/firebase-(app|auth|firestore)\.js/, (r) => r.fulfill({ contentType: "text/javascript", body: `export * from "http://localhost:5173/__fb/all.js";` }));
+await ap.goto("http://localhost:5173/index.html"); await ap.fill("#username", "agtest"); await ap.fill("#password", "ag-mat-khau-1"); await ap.click("#loginForm button");
+await ap.waitForURL("**/app.html**"); await ap.waitForSelector("#agencyStudentCards .agency-stu-card", { timeout: 8000 }).catch(async () => { console.log("AGENCY FAIL:", await ap.textContent("body"), aerrors.join(" | ")); process.exit(2); });
+ok((await ap.textContent("#agencyHero")).includes("20%") && (await ap.locator("#agencyStudentCards [data-sc=ES112]").count()) === 1, "agency thay the hoc vien va ty le hoa hong 20% cua minh"); await shot(ap, "agency-students");
+ok((await ap.locator("#reportKpis .kpi-card").count()) === 4 && (await ap.textContent("#reportKpis")).includes("Tiến độ khóa học"), "agency co 4 chi so (tien do khoa hoc, RC hien tai...)");
+await ap.click("[data-rtab=evaluations]"); await ap.waitForSelector("[data-eval='1']"); ok((await ap.textContent("[data-eval='1']")).includes("B1") && (await ap.locator("[data-evsave], textarea").count()) === 0, "agency xem danh gia da duyet, chi doc");
+await ap.click("[data-tab=finance]"); await ap.waitForSelector("#agFinKpis"); await shot(ap, "agency-finance");
+{ const k = await ap.textContent("#agFinKpis"); ok(k.includes("10.000.000") && k.includes("2.000.000") && k.includes("Hoa hồng agency (20%)"), "agency thay tai chinh: tong, da thu, hoa hong doi soat 20%: " + k); }
+await ap.click("[data-detail]"); await ap.waitForSelector("dialog[open]");
+ok((await ap.textContent("dialog")).includes("PT-001") && (await ap.textContent("dialog")).includes("PT-002") && (await ap.textContent("dialog")).includes("× 20%"), "chi tiet bien lai va cong thuc hoa hong: " + (await ap.textContent("dialog")).slice(0, 400)); await ap.click("dialog button.s");
+await ap.fill("#agFinSearch", "zzz"); ok((await ap.locator("tr[data-tuition]").count()) === 0, "agency loc tai chinh theo ten"); await ap.fill("#agFinSearch", "");
+await ap.click("[data-tab=notices]"); await ap.waitForSelector("#noticesList"); ok((await ap.textContent("#noticesList")).includes("Chao tat ca") && !(await ap.textContent("#noticesList")).includes("Chi hoc vien"), "agency thay thong bao danh cho minh");
+ok(aerrors.length === 0, "trang agency khong loi JS: " + aerrors.join(" | ")); await ctx4.close();
 
 await page.click("nav button[data-nav=students]"); await page.waitForSelector("#tblSearch");
 const nAll = await page.locator("tbody tr[data-id]").count(); await page.fill("#tblSearch", "zzzz-khong-co");
@@ -375,6 +432,8 @@ await page.selectOption("#seTeacher", "T2"); ok((await page.locator("tr[data-ses
 await page.fill("#seStudent", "zzzz"); ok((await page.locator("tr[data-session]").count()) === 0, "loc theo ten hoc vien");
 await shot(page, "admin-sessions"); await page.click("nav button[data-nav=dashboard]"); await page.waitForSelector("#dashStats"); await shot(page, "admin-dashboard"); await page.click("nav button[data-nav=payroll]"); await page.waitForSelector("#payMonth"); await page.fill("#payMonth", "2026-11"); await page.click("#payGo");
 await page.waitForSelector("tr[data-teacher=T2]", { timeout: 8000 });
+await page.fill("input[data-allow=T2]", "70000"); await page.press("input[data-allow=T2]", "Tab"); await page.waitForFunction(() => /70\.000/.test(document.querySelector("#payTotal")?.textContent || ""), null, { timeout: 8000 });
+ok((await fdb.doc("allowances/T2_2026-11").get()).data()?.amount === 70000, "admin nhap phu cap giao vien theo thang"); ok((await page.textContent("#payTotal")).includes("phụ cấp"), "tong chi gom phu cap");
 ok((await page.textContent("main")).includes("Tổng") && (await page.locator("#payCsv").count()) === 1, "tab Luong tinh duoc luong thang 11: " + (await page.textContent("main")).slice(0, 200));
 await page.click("nav button[data-nav=schedule]"); await page.waitForSelector("#rcBtn"); await page.click("#rcBtn"); await page.waitForSelector("#rcApply");
 ok((await page.textContent("dialog")).includes("Buổi hủy chưa học bù"), "hop thoai RC va hoc bu mo duoc");

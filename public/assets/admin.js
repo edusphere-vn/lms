@@ -327,11 +327,21 @@ function renderSettings(main) {
         catch (err) { msg.className = "msg err"; msg.textContent = "Lỗi: " + (err.code || err.message); }
         e.target.disabled = false; } }, "Nạp dữ liệu mặc định"), msg),
     h("div", { class: "wrap", style: "padding:16px;margin-top:12px" },
+      h("p", {}, "Học viên không đọc được bảng giáo viên, nên tên giáo viên được lưu sẵn trong hồ sơ học viên (hiện ở cổng học viên và agency). Bấm nút này một lần để cập nhật cho toàn bộ học viên hiện có; về sau hệ thống tự cập nhật khi bạn sửa học viên hoặc đổi tên giáo viên."),
+      h("button", { class: "s", id: "backfillNames", onclick: async (e) => {
+        e.target.disabled = true; msg.className = "msg"; msg.textContent = "Đang cập nhật...";
+        try {
+          const [ts, ss] = await Promise.all([getDocs(collection(db, "teachers")), getDocs(collection(db, "students"))]), names = Object.fromEntries(ts.docs.map((d) => [d.id, d.data().name || d.id]));
+          await commitOps(ss.docs.map((d) => (b) => b.update(d.ref, { teacherNames: Object.fromEntries((d.data().teacherIds || []).map((t) => [t, names[t] || t])) })));
+          msg.className = "msg ok"; msg.textContent = `Đã cập nhật tên giáo viên cho ${ss.size} học viên.`;
+        } catch (err) { msg.className = "msg err"; msg.textContent = "Lỗi: " + (err.code || err.message); }
+        e.target.disabled = false; } }, "Cập nhật tên giáo viên cho học viên")),
+    h("div", { class: "wrap", style: "padding:16px;margin-top:12px" },
       h("p", {}, "Tải về một file JSON chứa toàn bộ dữ liệu (học viên, gói học, buổi học, đánh giá, lịch...) để cất giữ. Không gồm mật khẩu. Sao lưu tự động mỗi đêm ra Google Sheet: xem docs/HUONG_DAN_SAO_LUU.md."),
       h("button", { class: "s", id: "backupBtn", onclick: async (e) => {
         e.target.disabled = true; msg.className = "msg"; msg.textContent = "Đang đọc dữ liệu...";
         try {
-          const out = {}; for (const c of ["teachers", "students", "agencies", "courses", "enrollments", "billing", "schedule", "sessions", "evaluations", "config"]) out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()]));
+          const out = {}; for (const c of ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config"]) out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()]));
           const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })), download: `lms-backup-${new Date().toISOString().slice(0, 10)}.json` }); document.body.append(a); a.click(); a.remove();
           msg.className = "msg ok"; msg.textContent = "Đã tải bản sao lưu.";
         } catch (err) { msg.className = "msg err"; msg.textContent = "Lỗi: " + (err.code || err.message); }

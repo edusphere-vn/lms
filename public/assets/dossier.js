@@ -8,6 +8,7 @@ import { RUBRICS } from "./defaults.js";
 import { CEFR_CRITERION_RANGES, EVAL_STATUS, evalSpec, computeResult, validateScores, makeEvaluation, evalId, kindOf, totalOf, levelOf } from "./eval-core.js";
 
 import { h, dmy, dm, endTime, byTime, todayIso, safeUrl } from "./dom.js";
+import { evaluationView } from "./eval-view.js";
 export const STATUSES = [["", "Chưa điểm danh"], ["Present", "Có mặt (Present)"], ["Absent", "Vắng (Absent)"], ["Cancelled", "Hủy, sẽ học bù (Cancelled)"]];
 export const STATUS_LABEL = { Present: ["Có mặt", "ok"], Absent: ["Vắng", "warn"], Cancelled: ["Hủy", "bad"], "": ["Chưa điểm danh", "info"] };
 export const rcOf = (s, sc) => s.rc?.[sc] || (s.scs?.[0] === sc && s.rcNo ? { no: s.rcNo, seq: s.rcSeq } : null);
@@ -36,7 +37,7 @@ export function mountDossier(ctx, scs, container, opts = {}) {
   run(root, ctx, scs, { head: false, ...opts });
 }
 
-function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng" }) {
+function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", only = null }) {
   const { db, user, role, students, sessions, courseOf, evaluations } = ctx;
   const canEditSessions = role === "teacher" || role === "admin", canEval = canEditSessions, canApprove = role === "admin";
   const tname = (id) => ctx.teachers?.[id] || "";
@@ -94,19 +95,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng" }) 
     return h("details", { class: "rubric" }, h("summary", {}, "Bảng quy đổi điểm từng tiêu chí (/20) sang CEFR"), h("div", { class: "wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["CEFR", "Điểm mỗi tiêu chí", "Tổng /100"].map((t) => h("th", {}, t)))),
       h("tbody", {}, CEFR_CRITERION_RANGES.map(([lv, a, b]) => h("tr", {}, h("td", {}, lv), h("td", {}, `${a} – ${b}`), h("td", {}, `${RUBRICS["CEFR100_" + lv].min} – ${RUBRICS["CEFR100_" + lv].max}`)))))));
   }
-  function evalTable(ev, sp) {
-    const cols = Object.keys(ev.scores || {}).filter((k) => k !== "Band Score").length ? Object.keys(ev.scores).filter((k) => k !== "Band Score") : sp.criteria, tot = totalOf(ev, sp);
-    return h("div", { class: "wrap" }, h("table", { class: "evtable" }, h("thead", {}, h("tr", {}, ["Date", ...cols, sp.ielts ? "Band Score" : "Total", "Level"].map((t) => h("th", {}, t)))),
-      h("tbody", {}, h("tr", {}, h("td", {}, dmy(ev.date)), cols.map((k) => h("td", {}, ev.scores?.[k] ?? "")), h("td", {}, h("strong", {}, tot ?? "")), h("td", {}, h("strong", {}, ev.level || levelOf(sp.scale, tot)))))));
-  }
-  function evalReadonly(ev, no) {
-    const sp = spec(), cm = ev.comments || {};
-    const keys = [...Object.keys(cm).filter((k) => k !== "General Review")];
-    return h("section", { class: "evaluation", "data-eval": no }, h("div", { class: "evhead" }, h("h4", {}, `EVALUATION · ${ev.kind || kindOf(no)}`), canEval ? badge(ev.status) : null),
-      evalTable(ev, sp),
-      keys.map((k) => h("div", { class: "fv" }, h("span", { class: "k" }, k), h("p", {}, cm[k]))),
-      cm["General Review"] ? h("div", { class: "fv" }, h("span", { class: "k" }, "General Review"), h("p", {}, cm["General Review"])) : null);
-  }
+  function evalReadonly(ev, no) { return evaluationView(ev, no, spec(), canEval ? badge(ev.status) : null); }
   function evalForm(no) {
     const ev = evOf(no), sp = spec(), st = students[sc] || {}, cols = sp.criteria;
     const inp = (k) => h("input", { type: "number", "data-score": k, min: 0, max: sp.max, step: sp.step, inputmode: "decimal", value: ev?.scores?.[k] ?? "" });
@@ -229,13 +218,14 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng" }) 
     if (!canEditSessions && tab === "new") tab = "general";
     if (tab !== "general" && tab !== "new" && !nos.includes(Number(tab.slice(2)))) tab = "general";
     const tabs = [["general", "General"], ...nos.map((n) => ["rc" + n, "RC" + n]), canEditSessions ? ["new", `Buổi mới${pend.length ? " (" + pend.length + ")" : ""}`] : null].filter(Boolean);
+    if (only) tab = only;
     const body = tab === "general" ? general() : tab === "new" ? pendingTab() : rcTab(Number(tab.slice(2)));
     root.replaceChildren(...[
       head ? h("div", { class: "dhead" }, h("div", { class: "avatar" }, (st.fullName || sc).trim().charAt(0).toUpperCase()),
         h("div", { style: "flex:1;min-width:0" }, h("h3", { style: "margin:0" }, st.fullName || sc), h("div", { class: "note" }, `${sc}${enr?.courseId ? " · " + enr.courseId : ""} · ${cnt} buổi đã học`)),
         scs.length > 1 ? h("select", { id: "dossierPick", style: "width:auto", onchange: (e) => { sc = e.target.value; tab = null; editNo = null; render(); } }, scs.map((x) => h("option", { value: x, selected: x === sc }, students[x]?.fullName || x))) : null,
         onClose ? h("button", { type: "button", class: "s", id: "dossierClose", onclick: onClose }, closeLabel) : null) : null,
-      h("div", { class: "dtabs" }, tabs.map(([k, l]) => h("button", { type: "button", "data-dtab": k, "aria-current": String(k === tab), onclick: () => { tab = k; editNo = null; render(); } }, l))),
+      only ? null : h("div", { class: "dtabs" }, tabs.map(([k, l]) => h("button", { type: "button", "data-dtab": k, "aria-current": String(k === tab), onclick: () => { tab = k; editNo = null; render(); } }, l))),
       h("div", { class: "dbody", id: "dossierBody" }, h("div", { class: "msg ok", "data-flash": "", hidden: true, role: "status" }), body)].filter(Boolean));
     if (focus) root.querySelector(`[data-id="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "center" });
   }

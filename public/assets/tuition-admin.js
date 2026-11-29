@@ -76,7 +76,7 @@ export async function renderTuition(main, { db, dlg, alive = () => true }) {
     dlg.replaceChildren(form); dlg.showModal(); fillEnr(); paintInst();
   }
   main.replaceChildren(h("div", { class: "bar" }, h("h2", {}, "Học phí"), h("div", { class: "page-actions" }, h("button", { class: "btn btn-secondary", id: "tuCsv", type: "button", onclick: csv }, "Xuất CSV"), h("button", { class: "btn btn-primary", id: "tuAdd", type: "button", onclick: () => openForm() }, "+ Thêm học phí"))),
-    kpis, h("div", { class: "card" }, h("div", { class: "toolbar-row", style: "padding:14px 16px" }, search, st, ag, count),
+    kpis, h("div", { class: "card" }, h("div", { class: "toolbar-row", style: "padding:14px 16px" }, h("div", { class: "filter-group" }, search, st, ag), count),
       h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Học viên", "Gói", "Tổng học phí", "Đã đóng", "Còn nợ", "Hạn đóng", "Trạng thái", ""].map((t) => h("th", {}, t)))), tbody))));
   paint();
 }

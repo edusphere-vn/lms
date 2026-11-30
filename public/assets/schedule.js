@@ -5,6 +5,7 @@ import { namesOf, rowsOf } from "./data.js";
 import * as G from "./grid-core.js";
 import { openScheduleImport } from "./schedule-import.js";
 import { openGenerate } from "./session-gen.js";
+import { planSync, applySync, syncWindow } from "./session-sync.js";
 import { openRcTools } from "./rc-admin.js";
 
 let cleanup = null;   // go bo cac listener cua lan ve truoc
@@ -42,7 +43,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const actions = dlg ? h("div", { class: "actions" },
     h("button", { class: "btn btn-secondary", id: "skdImportBtn", type: "button", onclick: () => openScheduleImport({ db, h, dlg, reload }) }, "Nhập lịch từ Excel"),
     h("button", { class: "btn btn-secondary", id: "rcBtn", type: "button", onclick: () => openRcTools({ db, h, dlg }) }, "RC và học bù"),
-    h("button", { class: "btn btn-primary", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "✓ Tạo buổi học từ lịch")) : null;
+    h("button", { class: "btn btn-primary", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "✓ Đồng bộ buổi học từ lịch")) : null;
   main.append(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, tabs), actions),
     h("div", { class: "card" }, toolbar,
       h("div", { style: "padding:10px 16px;border-bottom:1px solid var(--border-color);display:flex;gap:8px;align-items:center;flex-wrap:wrap", class: "note" },
@@ -54,8 +55,18 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const flush = async (id) => {
     clearTimeout(timers[id]); delete timers[id];
     status.textContent = "Đang lưu...";
-    try { await setDoc(doc(db, "schedule", id), { teacherId: id, cells: sched[id], updatedAt: Date.now() }); status.textContent = "Đã lưu"; }
+    try { await setDoc(doc(db, "schedule", id), { teacherId: id, cells: sched[id], updatedAt: Date.now() }); status.textContent = "Đã lưu"; syncSoon(id); }
     catch (e) { status.textContent = "Không lưu được: " + (e.code || e.message); }
+  };
+  // Sau khi lưới của một giáo viên được lưu (và ngừng sửa vài giây): đồng bộ buổi học của riêng giáo viên đó, chỉ ghi phần thay đổi.
+  const students = rowsOf(sSnap, "sc"), syncTimers = {};
+  const syncSoon = (id) => { clearTimeout(syncTimers[id]); syncTimers[id] = setTimeout(() => syncNow(id), 3000); };
+  const syncNow = async (id) => {
+    delete syncTimers[id];
+    try {
+      const plan = await planSync(db, { ...syncWindow(), teacherId: id, schedules: sched, students }), n = await applySync(db, plan);
+      if (n && tid === id) status.textContent = `Đã lưu · đồng bộ ${n} thay đổi buổi học (${plan.create.length} mới, ${plan.update.length} sửa, ${plan.remove.length} xóa)`;
+    } catch (e) { if (tid === id) status.textContent = "Đã lưu lưới, nhưng chưa đồng bộ được buổi học: " + (e.code || e.message); }
   };
   const saveSoon = () => { clearTimeout(timers[tid]); status.textContent = "Chưa lưu..."; const id = tid; timers[id] = setTimeout(() => flush(id), 600); };
   const mutate = (fn) => {
@@ -183,7 +194,8 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   cleanup = () => {
     document.removeEventListener("keydown", onKey); document.removeEventListener("copy", onCopy); document.removeEventListener("cut", onCut);
     document.removeEventListener("paste", onPaste); document.removeEventListener("mouseup", onUp); window.removeEventListener("beforeunload", onUnload);
-    for (const id of Object.keys(timers)) flush(id);
+    for (const id of Object.keys(timers)) flush(id);   // lưu xong sẽ tự hẹn đồng bộ (chạy tiếp cả khi đã rời trang)
+    for (const id of Object.keys(syncTimers)) { clearTimeout(syncTimers[id]); syncNow(id); }
   };
   paint(); wrapper.focus();
 }

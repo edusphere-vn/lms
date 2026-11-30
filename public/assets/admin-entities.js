@@ -6,9 +6,10 @@ import { rowsOf, callApi, writeInBatches } from "./data.js";
 import { openImport } from "./import-students.js";
 import { requestOpen } from "./dossiers-admin.js";
 import { slotsForName, DAYS, normName } from "./grid-core.js";
-import { MINUTE_OPTIONS, STAGES, stageOf, isDemo } from "./demo-core.js";
-import { openDemoDialog, openEnrollDialog } from "./admin-demo.js";
-import { h, dmy, pill, safeUrl } from "./dom.js";
+import { MINUTE_OPTIONS, STAGES, stageOf, isDemo, DEMO_STATUS, demoStatusOf } from "./demo-core.js";
+import { PACKAGE_STATUSES, pkgStatus, isOverdueOngoing } from "./package-core.js";
+import { openDemoDialog, openEnrollDialog, openRescheduleDialog, openCancelDemoDialog } from "./admin-demo.js";
+import { h, dmy, pill, safeUrl, toast, todayIso } from "./dom.js";
 
 const dlg = document.getElementById("dlg");
 const genPassword = () => { const a = new Uint32Array(10); crypto.getRandomValues(a); return Array.from(a, (n) => "abcdefghjkmnpqrstuvwxyz23456789"[n % 31]).join(""); };
@@ -86,7 +87,7 @@ const LIST = {
     ["Trạng thái", (r) => statusPill(r.status)] ] },
   students: { head: "Danh sách Học viên 1-1", desc: "Bấm vào tên học viên để mở Hồ sơ lớp, báo cáo buổi và RC Evaluation", unit: "học viên", cols: [
     ["Học viên", (r, ent, acc) => [nameLink(ent, r, r.fullName || r.sc), h("div", { class: "cell-sub" }, [r.sc, acc?.username].filter(Boolean).join(" · "))]],
-    ["Giai đoạn", (r) => isDemo(r) ? pill("Demo", "amber") : pill("Enrolled", "emerald")],
+    ["Giai đoạn", (r) => isDemo(r) ? demoCell(r) : pill("Enrolled", "emerald")],
     ["Thời lượng", (r) => r.minutes ? h("span", { class: "mono" }, `${r.minutes} phút`) : h("span", { class: "note" }, "—")],
     ["Giáo viên", (r) => (r.teacherIds || []).map(teacherName).join(", ") || "—"],
     ["Agency", (r) => (cache.agencies || []).find((a) => a.agencyId === r.agencyId)?.name || r.agencyId || "—"],
@@ -113,6 +114,14 @@ const LIST = {
     ["Ngày đăng", (r) => r.createdAt ? dmy(new Date(r.createdAt.seconds ? r.createdAt.seconds * 1000 : r.createdAt).toISOString().slice(0, 10)) : "—"],
     ["Trạng thái", (r) => r.active === false ? pill("Đã ẩn", "slate") : pill("Đang hiển thị", "emerald")] ] },
 };
+// Học viên demo: nhãn Demo kèm trạng thái lớp demo (chưa xếp / đã xếp / đã đổi lịch / đã hủy) và ngày giờ buổi demo.
+const demoCell = (r) => { const st = demoStatusOf(r), [t, k] = DEMO_STATUS[st];
+  return [pill("Demo", "amber"), h("div", { class: "cell-sub", "data-demo-status": st || "none" }, pill(t, k), st && st !== "cancelled" && r.demoAt ? ` ${dmy(r.demoAt.slice(0, 10))} ${r.demoAt.slice(11)}` : "")]; };
+const demoActions = (r) => { const st = demoStatusOf(r), base = { db, dlg, student: r, teachers: cache.teachers || [], reload: render };
+  return [st === "scheduled" || st === "rescheduled"
+    ? h("button", { class: "btn btn-soft btn-xs", type: "button", "data-redemo": r.sc, onclick: () => openRescheduleDialog(base) }, "Đổi lịch demo")
+    : h("button", { class: "btn btn-soft btn-xs", type: "button", "data-demo": r.sc, onclick: () => openDemoDialog(base) }, st === "cancelled" ? "Mở lại: tạo lớp demo" : "Tạo lớp demo"),
+  st !== "cancelled" ? h("button", { class: "btn btn-danger-soft btn-xs", type: "button", "data-cancel-demo": r.sc, onclick: () => openCancelDemoDialog(base) }, "Hủy demo") : null]; };
 const nameLink = (ent, r, text) => h("button", { type: "button", class: "name-link", "data-drill": r[ent.id], title: ent.coll === "students" ? "Mở hồ sơ lớp" : "Xem học viên", onclick: () => openDrill(ent, r) }, text);
 const countPill = (ent, r) => h("button", { type: "button", class: "pill pill-blue", "data-count": r[ent.id], onclick: () => openDrill(ent, r) }, `${studentsOf(ent, r[ent.id]).length} học viên`);
 
@@ -139,7 +148,7 @@ async function renderEntity(main, key, alive) {
       const acc = ent.account ? accountFor(ent, r[ent.id]) : null;
       return h("tr", { "data-id": r[ent.id] }, list.cols.map(([, cell]) => h("td", {}, cell(r, ent, acc))),
         h("td", { class: "actions-cell" }, ent.coll === "students" && isDemo(r) ? [
-            h("button", { class: "btn btn-soft btn-xs", type: "button", "data-demo": r[ent.id], onclick: () => openDemoDialog({ db, dlg, student: r, teachers: cache.teachers || [], reload: render }) }, "Tạo lớp demo"),
+            ...demoActions(r),
             h("button", { class: "btn btn-primary btn-xs", type: "button", "data-enroll": r[ent.id], onclick: () => openEnrollDialog({ db, dlg, student: r, teachers: cache.teachers || [], courses: cache.courses || [], reload: render }) }, "Chốt đăng ký")] : null,
           h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openForm(ent, r) }, "Sửa"),
           ent.account ? h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openAccount(ent, r, acc) }, acc ? "Đặt lại mật khẩu" : "Tạo tài khoản") : null,
@@ -240,6 +249,18 @@ function openForm(ent, row) {
   if (editing && ent.coll === "students") appendStudentInfo(form, row);
 }
 
+// Trạng thái gói học: Đang diễn ra (On Going) / Tạm dừng (Hold) / Dừng (End) / Hủy. Đổi là lưu ngay.
+function pkgSelect(e) {
+  const cur = pkgStatus(e.status), known = PACKAGE_STATUSES.some(([v]) => v === cur);
+  const sel = h("select", { class: "input-control", "data-pkg": e.id, "aria-label": "Trạng thái gói học" }, known ? null : h("option", { value: cur }, cur), PACKAGE_STATUSES.map(([v, l]) => h("option", { value: v, selected: v === cur }, l)));
+  sel.onchange = async () => {
+    sel.disabled = true;
+    try { await setDoc(doc(db, "enrollments", e.id), { status: sel.value, statusAt: Date.now() }, { merge: true }); e.status = sel.value; toast("Đã đổi trạng thái gói học"); }
+    catch (err) { sel.value = pkgStatus(e.status); toast("Không lưu được: " + (err.code || err.message)); }
+    sel.disabled = false;
+  };
+  return sel;
+}
 // Gói học và lịch tuần (chỉ đọc) của học viên, lấy từ enrollments và lưới lịch (khớp theo tên).
 async function appendStudentInfo(form, row) {
   const box = h("div", { class: "info", id: "stuInfo" }, h("p", { class: "note" }, "Đang tải gói học và lịch tuần..."));
@@ -251,7 +272,7 @@ async function appendStudentInfo(form, row) {
     const slots = slotsForName(all, row.fullName);
     box.replaceChildren(
       h("h4", {}, `Gói học (${pk.length})`),
-      pk.length ? h("table", { class: "mini" }, pk.map((e) => h("tr", {}, h("td", {}, e.courseId || "?"), h("td", {}, e.kind || ""), h("td", {}, teacherName(e.teacherId) || e.teacherName || ""), h("td", {}, `${e.startDate || "?"} → ${e.endDate || "?"}`), h("td", {}, e.sessions ? `${e.sessions} buổi` : ""), h("td", {}, e.status || ""), h("td", { class: "note" }, (e.flags || []).length ? "cần kiểm" : "")))) : h("p", { class: "note" }, "Chưa có gói học."),
+      pk.length ? h("table", { class: "mini" }, pk.map((e) => h("tr", {}, h("td", {}, e.courseId || "?"), h("td", {}, e.kind || ""), h("td", {}, teacherName(e.teacherId) || e.teacherName || ""), h("td", {}, `${e.startDate || "?"} → ${e.endDate || "?"}`), h("td", {}, e.sessions ? `${e.sessions} buổi` : ""), h("td", {}, pkgSelect(e)), h("td", { class: "note" }, [(e.flags || []).length ? "cần kiểm" : "", isOverdueOngoing(e, todayIso()) ? " đã qua ngày kết thúc" : ""].join(""))))) : h("p", { class: "note" }, "Chưa có gói học."),
       h("h4", {}, "Lịch tuần trên lưới (chỉ xem, sửa ở tab Lịch giáo viên)"),
       slots.length ? h("ul", {}, slots.map((x) => h("li", {}, `${DAYS[x.day]} ${x.from}-${x.to} · ${teacherName(x.teacherId)}`))) : h("p", { class: "note" }, "Chưa thấy tên học viên này trên lưới lịch (khớp theo họ tên)."));
   } catch (e) { box.replaceChildren(h("p", { class: "msg err" }, "Không tải được: " + (e.code || e.message))); }

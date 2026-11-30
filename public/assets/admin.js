@@ -8,7 +8,8 @@ import { renderDashboard } from "./dashboard-admin.js";
 import { renderTuition } from "./tuition-admin.js";
 import { entityPage, loadCounts } from "./admin-entities.js";
 import { renderSystem } from "./admin-system.js";
-import { h } from "./dom.js";
+import { h, toast } from "./dom.js";
+import { dailySync, changeCount } from "./session-sync.js";
 import { mountAppShell } from "./appshell.js";
 
 const dlg = document.getElementById("dlg");
@@ -40,5 +41,7 @@ onAuthStateChanged(auth, async (u) => {
     ],
   });
   loadCounts(shell);   // số lượng trên menu như file mẫu
+  // Mỗi ngày một lần: nối thêm buổi học của ngày mới vào cửa sổ 14 ngày từ lưới lịch (chỉ ghi phần thay đổi).
+  dailySync(db).then((r) => { if (r && changeCount(r)) toast(`Đồng bộ buổi học hôm nay: ${r.create.length} mới, ${r.update.length} sửa, ${r.remove.length} xóa`); }).catch((e) => console.warn("dailySync", e));
   getDocs(query(collection(db, "evaluations"), where("status", "==", "Submitted"))).then((x) => shell.setBadge("dossiers", x.size)).catch(() => {});   // số đánh giá chờ duyệt hiện trên menu
 });

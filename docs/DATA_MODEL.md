@@ -9,16 +9,17 @@ Nguồn: blueprint Edusphere Lite LMS, các quyết định của Peter ngày 26
 | `agencies` | agencyId | tên, liên hệ |
 | `courses` | courseId | ESL_SP, IELTS_SP, ...; thang điểm `CEFR100` hoặc `IELTS_BAND`; tiêu chí chấm |
 | `teachers` | teacherId | tên, ca làm việc (sáng/chiều/tối), đơn giá, trạng thái |
-| `students` | SC (ES112) | họ tên, agencyId, `meetLink`, `stage` (`demo` = học thử, `enrolled` = chính thức; thiếu = enrolled), `minutes` (25/50/100), `enrolledAt`, `teacherIds` (để giới hạn quyền xem) |
+| `students` | SC (ES112) | họ tên, agencyId, `meetLink`, `stage` (`demo` = học thử, `enrolled` = chính thức; thiếu = enrolled), `minutes` (25/50/100), `enrolledAt`, `teacherIds` (để giới hạn quyền xem); lớp demo: `demoStatus` (trống = chưa xếp, `scheduled`, `rescheduled`, `cancelled`), `demoAt` (ngày giờ buổi demo gần nhất), `demoSessionId`, `demoCancelReason` |
 | `schedule` | teacherId | lịch tuần lặp lại của giáo viên: `cells` = {"<cột 0-6>_<HHMM>": {t: tên học viên (nhiều tên cách nhau dấu phẩy), k: na\|res}}, khung 30 phút giờ VN 06:00-23:30 (chỉ admin ghi, giáo viên xem lịch của mình) |
-| `enrollments` | `<SC>_<ngày bắt đầu>` | sc, courseId, teacherId, số tuần, số buổi, 25/50 phút, ngày bắt đầu/kết thúc, New/Extend, trạng thái, Hold (hạn quay lại = buổi cuối + 14 tuần) |
+| `enrollments` | `<SC>_<ngày bắt đầu>` | sc, courseId, teacherId, số tuần, số buổi, 25/50 phút, ngày bắt đầu/kết thúc, New/Extend, `status` = `OnGoing` (Đang diễn ra) / `Hold` (Tạm dừng) / `End` (Dừng) / `Cancelled` (Hủy); dữ liệu cũ Processing/Active/trống = OnGoing, Done = End (package-core.js). Hold: hạn quay lại = buổi cuối + 14 tuần |
 | `billing` | cùng id với enrollment | hóa đơn, đã thu (chỉ admin, bổ sung sau) |
-| `sessions` | id | ngày, giờ VN, độ dài, teacherId, `scs[]`, `agencyIds[]`, `attendance{sc: Present/Absent/Cancelled/Makeup}`, rcNo/rcSeq theo từng học viên, topic, lesson, vocabulary, homework, feedback, `makeupOf`, `kind` (`demo` = buổi học thử), `locked` |
+| `sessions` | id | ngày, giờ VN, độ dài, teacherId, `scs[]`, `agencyIds[]`, `attendance{sc: Present/Absent/Cancelled/Makeup}`, rcNo/rcSeq theo từng học viên, topic, lesson, vocabulary, homework, feedback, `makeupOf`, `kind` (`demo` = buổi học thử), `source` (`schedule` = đồng bộ từ lưới, `demo`, `import`...), `rescheduledTo`/`rescheduledFrom`, `cancelReason`, `locked` |
 | `evaluations` | SC + số RC | Entrance hoặc Exam n (= cuối RC n), điểm từng tiêu chí, tổng, CEFR/Band, nhận xét, `status` Draft/Submitted/Approved |
 | `public_reports` | mã bí mật dài | bản report hiện tại của 1 học viên (1 học viên 1 doc, ghi đè) |
 | `rubrics` | thang + mức | bảng quy đổi điểm → CEFR/Band |
 | `payroll_runs` | tháng + teacherId | số buổi theo trạng thái, số ca 25 phút, thành tiền (chỉ Worker ghi) |
 | `audit_log` | tự tăng | ai, lúc nào, sửa gì |
+| `config/session_sync` | | lần đồng bộ hằng ngày gần nhất: `lastDay`, số buổi tạo/sửa/xóa |
 
 ## Quy tắc nghiệp vụ
 
@@ -27,6 +28,8 @@ Nguồn: blueprint Edusphere Lite LMS, các quyết định của Peter ngày 26
 - Lương: theo buổi (lớp nhóm cũng theo buổi). Vắng: 25 cho lớp 25 phút, 50 cho lớp 50 phút, 100 cho lớp 100 phút; một học viên vắng trong lớp nhóm vẫn trả đủ. Cancelled = 0. Buổi 100 phút mặc định gấp đôi buổi 50 phút (`rate_100`, chỉnh ở trang Hệ thống).
 - Học viên mới: tạo ở giai đoạn Demo, admin "Tạo lớp demo" (session `kind = "demo"`), khi học viên chốt đăng ký thì "Chốt đăng ký" chuyển sang Enrolled và tạo gói học đầu tiên (`enrollments`). Buổi demo không tính RC, không vào báo cáo học viên, không cần học bù.
 - Phí giáo viên cho buổi demo (Có mặt hoặc Vắng) là một mức chung `config/rate_demo` (mặc định 0, không phụ thuộc đơn giá riêng của giáo viên). Thêm bonus sau này chỉ cần sửa số này một lần.
+- Demo: "Đổi lịch demo" tạo buổi demo mới, buổi cũ (chưa học) chuyển Cancelled kèm `rescheduledTo`. "Hủy demo" (học thử không chốt đăng ký) chuyển các buổi demo sắp tới sang Cancelled, học viên `status = Inactive`, `demoStatus = cancelled`; tên còn trên lưới cũng không sinh buổi nữa. "Mở lại: tạo lớp demo" để xếp lại.
+- Đồng bộ lưới lịch → buổi học (session-sync.js) chỉ ghi phần thay đổi trong 14 ngày tới: tạo buổi mới, sửa buổi đổi giờ/giáo viên, xóa buổi không còn trên lưới. Buổi đã qua, đã điểm danh/báo cáo/chốt lương, hoặc không do lưới tạo (demo, học bù, nhập báo cáo cũ) không bao giờ bị ghi lại. Chạy tự động cho một giáo viên 3 giây sau khi lưới của người đó được lưu, và một lần mỗi ngày khi admin mở trang (nối thêm ngày mới). Cần chỉ mục `sessions (teacherId, date)` trong `firestore.indexes.json`.
 - Giờ lưu theo giờ VN; giờ Phil = VN + 1 (tự tính, không nhập tay).
 - Tháng đã chốt lương: `sessions.locked = true`, luật Firestore chặn sửa.
 

@@ -4,6 +4,7 @@
 import { doc, updateDoc, setDoc } from "./firebase.js";
 import { callApi } from "./data.js";
 import { isCounted } from "./rc-core.js";
+import { pkgLabel } from "./package-core.js";
 import { RUBRICS } from "./defaults.js";
 import { CEFR_CRITERION_RANGES, EVAL_STATUS, evalSpec, computeResult, validateScores, makeEvaluation, evalId, kindOf, totalOf, levelOf } from "./eval-core.js";
 
@@ -190,7 +191,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
   function general() {
     const enr = courseOf[sc], st = students[sc] || {}, tn = [...new Set(mine().map((s) => tname(s.teacherId)).filter(Boolean))].join(", ");
     return h("div", {},
-      h("div", { class: "kv" }, [["Học viên", st.fullName || sc], ["Mã học viên", sc], ["Khóa học", enr?.courseId || "—"], ["Gói học", enr && (enr.startDate || enr.endDate) ? `${dmy(enr.startDate) || "?"} - ${dmy(enr.endDate) || "?"}${enr.status ? " (" + enr.status + ")" : ""}` : "—"], tn ? ["Giáo viên", tn] : null,
+      h("div", { class: "kv" }, [["Học viên", st.fullName || sc], ["Mã học viên", sc], ["Khóa học", enr?.courseId || "—"], ["Gói học", enr && (enr.startDate || enr.endDate) ? `${dmy(enr.startDate) || "?"} - ${dmy(enr.endDate) || "?"}${" (" + pkgLabel(enr.status) + ")"}` : "—"], tn ? ["Giáo viên", tn] : null,
         ["Link lớp", safeUrl(st.meetLink) ? h("a", { href: st.meetLink, target: "_blank", rel: "noopener noreferrer" }, "Vào lớp") : "—"]].filter(Boolean).map(([k, v]) => h("div", {}, h("span", { class: "k" }, k), h("span", {}, v)))),
       goalsAndNotes(st),
       h("h4", {}, "Student's Level"), levelTable(), editNo != null ? evalForm(editNo) : null,

@@ -22,7 +22,7 @@ Firebase (Auth + Firestore, gói Spark), Cloudflare Pages/Worker, GitHub. Tên m
 ## Thiết lập lần đầu
 
 1. Firebase console: bật Authentication > Email/Password; Firestore đã tạo ở asia-southeast1, production mode.
-2. Đăng nhập Firebase CLI và đẩy luật: `npx firebase login` rồi `npx firebase deploy --only firestore:rules`.
+2. Đăng nhập Firebase CLI và đẩy luật: `npx firebase login` rồi `npx firebase deploy --only firestore:rules,firestore:indexes` (luật + chỉ mục cho đồng bộ lịch).
 3. Tạo admin đầu tiên bằng `scripts/bootstrap-admin.mjs` (xem hướng dẫn trong file). Không bao giờ commit file khóa service account.
 4. Cloudflare Pages: kết nối repo này, build command để trống, output directory `public`. Sau đó gắn tên miền `lms.edusphere.vn`.
 

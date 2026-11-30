@@ -90,6 +90,25 @@ ok((await page.locator("#dmMinutes").inputValue()) === "100", "thoi luong demo m
 await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
 { const d = (await getFirestore().doc("sessions/ES112_2026-12-01_1900_demo").get()).data();
   ok(d && d.kind === "demo" && d.minutes === 100 && d.teacherId === "T1" && JSON.stringify(d.scs) === '["ES112"]' && d.agencyIds[0] === "OEC" && d.rcNo === null, "tao buoi demo: " + JSON.stringify(d)); }
+await page.waitForSelector("tr[data-id=ES112] [data-demo-status=scheduled]");
+{ const st = (await getFirestore().doc("students/ES112").get()).data();
+  ok(st.demoStatus === "scheduled" && st.demoAt === "2026-12-01 19:00" && (await page.locator("tr[data-id=ES112] [data-redemo]").count()) === 1 && (await page.locator("tr[data-id=ES112] [data-demo]").count()) === 0, "demo da xep lich: nut Doi lich demo thay cho Tao lop demo"); }
+// Đổi lịch demo: trùng giờ cũ bị chặn; buổi cũ thành Hủy (trỏ sang buổi mới), buổi mới được tạo
+await page.click("tr[data-id=ES112] [data-redemo]"); await page.waitForSelector("#rsDate");
+ok((await page.locator("#rsDate").inputValue()) === "2026-12-01" && (await page.locator("#rsTime").inputValue()) === "19:00", "doi lich: dien san buoi demo hien tai");
+await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /trùng đúng ngày giờ/.test(document.querySelector("dialog .msg")?.textContent || ""));
+await page.fill("#rsDate", "2026-12-02"); await page.fill("#rsReason", "Hoc vien ban"); await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+{ const o = (await getFirestore().doc("sessions/ES112_2026-12-01_1900_demo").get()).data(), n = (await getFirestore().doc("sessions/ES112_2026-12-02_1900_demo").get()).data(), st = (await getFirestore().doc("students/ES112").get()).data();
+  ok(o.attendance.ES112 === "Cancelled" && o.rescheduledTo === "ES112_2026-12-02_1900_demo" && o.cancelReason === "Hoc vien ban" && n?.kind === "demo" && n.minutes === 100 && n.rescheduledFrom === "ES112_2026-12-01_1900_demo" && st.demoStatus === "rescheduled", "doi lich demo: " + JSON.stringify([o, st.demoStatus]));
+  await page.waitForSelector("tr[data-id=ES112] [data-demo-status=rescheduled]"); }
+// Hủy demo (học thử xong không chốt): buổi demo sắp tới thành Hủy, học viên Ngưng, có nút mở lại
+await page.click("tr[data-id=ES112] [data-cancel-demo]"); await page.waitForSelector("#cdReason");
+ok((await page.textContent("dialog")).includes("1 buổi demo sắp tới"), "huy demo: bao so buoi se huy");
+await page.fill("#cdReason", "Khong chot"); await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+{ const n = (await getFirestore().doc("sessions/ES112_2026-12-02_1900_demo").get()).data(), st = (await getFirestore().doc("students/ES112").get()).data();
+  ok(n.attendance.ES112 === "Cancelled" && st.demoStatus === "cancelled" && st.status === "Inactive" && st.demoCancelReason === "Khong chot", "huy demo: " + JSON.stringify([n.attendance, st.demoStatus, st.status]));
+  await page.waitForSelector("tr[data-id=ES112] [data-demo-status=cancelled]");
+  ok((await page.locator("tr[data-id=ES112] [data-cancel-demo]").count()) === 0 && (await page.textContent("tr[data-id=ES112] [data-demo]")).includes("Mở lại"), "demo da huy: nut Mo lai"); }
 await page.click("tr[data-id=ES112] [data-demo]"); await page.fill("#dmDate", "2026-12-01"); await page.fill("#dmTime", "19:00"); await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /Đã có buổi demo/.test(document.querySelector("dialog .msg")?.textContent || ""));
 ok(true, "chan tao trung buoi demo"); await page.click("dialog button:has-text('Hủy')");
 await page.click("tr[data-id=ES112] [data-enroll]"); await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /Chọn khóa học/.test(document.querySelector("dialog .msg")?.textContent || ""));
@@ -99,9 +118,17 @@ await page.click("dialog button[type=submit]"); await page.waitForSelector("dial
 await page.waitForSelector("tr[data-id=ES112] .pill:has-text('Enrolled')");
 { const st = (await getFirestore().doc("students/ES112").get()).data(), en = (await getFirestore().doc("enrollments/ES112_2026-11-01").get()).data();
   ok(st.stage === "enrolled" && st.status === "Active" && st.minutes === 100 && en.courseId === "IELTS_SP" && en.sessions === 40 && en.minutes === 100 && en.agencyId === "OEC" && en.teacherId === "T1", "chot dang ky: hoc vien Enrolled + goi hoc: " + JSON.stringify([st, en]));
-  ok((await page.locator("tr[data-id=ES112] [data-demo]").count()) === 0 && (await page.locator("tr[data-id=ES112] [data-enroll]").count()) === 0, "hoc vien Enrolled het nut demo");
+  ok(en.status === "OnGoing", "goi moi o trang thai Dang dien ra (On Going)");
+  ok((await page.locator("tr[data-id=ES112] [data-demo], tr[data-id=ES112] [data-redemo], tr[data-id=ES112] [data-cancel-demo]").count()) === 0 && (await page.locator("tr[data-id=ES112] [data-enroll]").count()) === 0, "hoc vien Enrolled het nut demo");
   await page.selectOption("[data-filter=stage]", "demo"); ok((await page.locator("tr[data-id=ES112]").count()) === 0, "loc giai doan Demo khong con hoc vien da chot"); await page.selectOption("[data-filter=stage]", ""); }
-await getFirestore().doc("sessions/ES112_2026-12-01_1900_demo").delete();   // buổi demo chỉ để thử, các phần sau cần ES112 chỉ có buổi chính khóa
+// Trạng thái gói học đổi ngay trong hồ sơ học viên (Sửa): Đang diễn ra (On Going) -> Dừng (End)
+await page.click("tr[data-id=ES112] button:has-text('Sửa')"); await page.waitForSelector("[data-pkg='ES112_2026-11-01']");
+ok((await page.locator("[data-pkg='ES112_2026-11-01']").inputValue()) === "OnGoing", "goi hoc hien On Going");
+await page.selectOption("[data-pkg='ES112_2026-11-01']", "End");
+for (let i = 0; i < 30 && (await getFirestore().doc("enrollments/ES112_2026-11-01").get()).data().status !== "End"; i++) await page.waitForTimeout(100);
+ok((await getFirestore().doc("enrollments/ES112_2026-11-01").get()).data().status === "End", "doi trang thai goi sang Dung (End)");
+await getFirestore().doc("enrollments/ES112_2026-11-01").update({ status: "OnGoing" }); await page.keyboard.press("Escape");
+for (const id of ["ES112_2026-12-01_1900_demo", "ES112_2026-12-02_1900_demo"]) await getFirestore().doc(`sessions/${id}`).delete();   // buổi demo chỉ để thử, các phần sau cần ES112 chỉ có buổi chính khóa
 
 // 4. Tao tai khoan qua Worker (gia lap)
 await page.click("nav button[data-nav=teachers]");
@@ -257,7 +284,7 @@ ok((await page.textContent("main")).includes("Sẽ nhập 1 học viên: 3 buổ
 ok((await page.locator("tr[data-tk=miles] select").inputValue()) === "T2", "giao vien MILES khop T2");
 ok((await page.locator("details li").first().textContent()).includes("boom"), "hien danh sach file loi");
 await page.click("#repGo"); await page.waitForFunction(() => /Xong\./.test([...document.querySelectorAll("main .msg")].map((m) => m.textContent).join(" ")));
-const ses = (await fdb.collection("sessions").where("scs", "array-contains", "ES112").get()).docs.map((d) => [d.id, d.data()]).sort();
+const ses = (await fdb.collection("sessions").where("scs", "array-contains", "ES112").get()).docs.map((d) => [d.id, d.data()]).filter((x) => x[1].source !== "schedule").sort();   // bỏ buổi do lưới lịch tự đồng bộ
 ok(ses.map((x) => x[0]).join() === "ES112_2026-11-03,ES112_2026-11-05,ES112_2026-11-07", "3 buoi (Cancelled giu lai, Absent ghep theo thu tu): " + ses.map((x) => x[0]));
 const s3 = Object.fromEntries(ses);
 ok(s3["ES112_2026-11-03"].lesson === "<b>UNIT 1</b>" && s3["ES112_2026-11-03"].rcNo === 1 && s3["ES112_2026-11-05"].rcNo === null && s3["ES112_2026-11-07"].rcSeq === 2 && s3["ES112_2026-11-07"].teacherId === "T2" && s3["ES112_2026-11-07"].flags.includes("date_differs"), "noi dung, RC, co lech ngay: " + JSON.stringify(s3["ES112_2026-11-07"]));
@@ -274,11 +301,11 @@ await fdb.doc("schedule/T2").set({ teacherId: "T2", cells: { "0_0800": { t: "Pha
 await page.click("nav button[data-nav=schedule]"); await page.waitForSelector("#genBtn"); await page.click("#genBtn"); await page.waitForSelector("#genPreview");
 await page.fill("#genFrom", MON); await page.fill("#genTo", SUN); await page.click("#genPreview"); await page.waitForSelector("#genGo");
 ok((await page.textContent("dialog")).includes("Sẽ tạo 1 buổi học") && (await page.textContent("dialog")).includes("Khong Co Ten Nay"), "xem truoc: 1 buoi + ten chua khop: " + (await page.textContent("dialog")).slice(0, 300));
-await page.click("#genGo"); await page.waitForFunction(() => /Xong\./.test(document.querySelector("dialog .msg")?.textContent || ""));
+await page.click("#genGo"); await page.waitForFunction(() => /Xong\.|Không ghi/.test(document.querySelector("dialog .msg")?.textContent || "")); ok((await page.textContent("dialog .msg")).startsWith("Xong."), "ghi dong bo: " + await page.textContent("dialog .msg"));
 const gen = (await fdb.doc(`sessions/ES112_${MON}`).get()).data();
 ok(gen.time === "08:00" && gen.minutes === 50 && gen.teacherId === "T2" && JSON.stringify(gen.scs) === '["ES112"]' && gen.source === "schedule", "tao buoi tu luoi: " + JSON.stringify(gen));
 await page.click("#genPreview"); await page.waitForSelector("#genGo", { state: "attached" }).catch(() => {});
-ok((await page.textContent("dialog")).includes("bỏ qua 1 buổi đã có"), "chay lai khong tao trung");
+ok((await page.textContent("#genSummary")).includes("Sẽ tạo 0 buổi học, sửa 0, xóa 0") && (await page.textContent("#genGo")).includes("Không có gì thay đổi"), "chay lai: khong ghi gi them: " + await page.textContent("#genSummary"));
 await page.click("dialog button:has-text('Đóng')");
 
 await page.click("nav button[data-nav=materials]"); await page.waitForSelector("#add"); await page.click("#add");
@@ -391,7 +418,7 @@ await fdb.doc(`tuition/${enr0}`).set({ sc: "ES112", agencyId: stuAgency, package
 await sp.waitForURL("**/app.html**"); await sp.waitForSelector("#studentHero", { timeout: 8000 }).catch(async () => { console.log("STUDENT FAIL:", await sp.textContent("body"), serrors.join(" | ")); process.exit(2); });
 ok((await sp.textContent("#studentHero")).includes("ES112") && (await sp.textContent("#studentHero")).includes("buổi"), "hoc vien xem duoc the thong tin cua minh (hero)");
 await sp.waitForSelector("#joinNow"); await shot(sp, "student-schedule");
-ok((await sp.getAttribute("#joinNow", "href")) === "https://meet.google.com/new-link" && (await sp.textContent("#nextSession")).includes("Part 2 practice") && (await sp.locator("#upcoming tbody tr").count()) === 1, "hoc vien thay buoi sap toi va nut Vao lop mo link Meet that: " + await sp.textContent("#nextSession"));
+ok((await sp.getAttribute("#joinNow", "href")) === "https://meet.google.com/new-link" && (await sp.textContent("#nextSession")).includes("Part 2 practice") && (await sp.locator("#upcoming tbody tr").count()) >= 1, "hoc vien thay buoi sap toi va nut Vao lop mo link Meet that: " + await sp.textContent("#nextSession"));
 ok((await sp.locator("#appNav [data-nav=tuition]").count()) === 1, "hoc vien co muc Hoc phi tren menu");
 await sp.click("[data-tab=reports]"); await sp.waitForSelector("#reportKpis");
 ok((await sp.locator("#reportKpis .kpi-card").count()) === 4 && (await sp.locator("[data-evsave], textarea, [data-dtab=new]").count()) === 0, "hoc vien chi xem, 4 chi so, khong co form nhap");

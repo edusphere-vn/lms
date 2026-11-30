@@ -79,7 +79,7 @@ test("chuan hoa danh sach: gop ten, agency, canh bao", () => {
   assert.equal(by.ES1.meetLink, "https://meet.google.com/aaa"); assert.equal(by.ES1.rowNo, 3); assert.equal(by.ES1.kind, "New"); assert.equal(by.ES1.startTime, "20:00");
   assert.equal(by.ES2x.dup, true); assert.equal(by.ES2.dup, false); assert.ok(by.ES1y.flags.some((f) => f.code === "sc_name_conflict"));
   assert.deepEqual(by.ES4.flags.map((f) => f.code), ["cancelled_paid"]);
-  assert.ok(by.ES5.flags.some((f) => f.code === "end_before_start")); assert.equal(by.ES5.status, "Done");
+  assert.ok(by.ES5.flags.some((f) => f.code === "end_before_start")); assert.equal(by.ES5.status, "End");   // Done trong file = Dừng (End)
   assert.ok(by.ES6.flags.some((f) => f.code === "course_unknown")); assert.ok(by.ES6.flags.some((f) => f.code === "skd_mismatch" && f.level === "info"));
   assert.ok(by.ES7.flags.some((f) => f.code === "skd_flexible"));
   assert.equal(by.ES2.agencyId, "TEC"); assert.equal(by.ES4.agencyId, "SMART-ALPHA");
@@ -213,6 +213,22 @@ test("tao buoi hoc tuan: thu trong tuan, ghep hoc vien, lop nhom, bo qua buoi da
   assert.ok(!by["ES2_2026-11-26"]); assert.equal(r.sessions.length, 2 + 0);
   assert.ok(r.unresolved.some((u) => u.name === "Nguoi La" && u.reason === "missing") && r.unresolved.some((u) => u.name === "Trung" && u.reason === "ambiguous"));
   assert.deepEqual([...SG.dateRange("2026-11-29", "2026-12-01")].map((d) => d.iso + ":" + d.col), ["2026-11-29:6", "2026-11-30:0", "2026-12-01:1"]);
+});
+
+test("dong bo lich: chi ghi phan thay doi, khong dung buoi da qua / da diem danh / khong do luoi tao", () => {
+  const P = (id, date, time = "20:00", extra = {}) => ({ id, data: { date, time, minutes: 25, teacherId: "T1", scs: ["S1"], agencyIds: [], source: "schedule", attendance: {}, ...extra } });
+  const E = (id, date, time = "20:00", extra = {}) => ({ id, date, time, minutes: 25, teacherId: "T1", scs: ["S1"], agencyIds: [], source: "schedule", attendance: {}, ...extra });
+  const planned = [P("new", "2026-12-02"), P("same", "2026-12-03"), P("moved", "2026-12-04", "21:00"), P("past", "2026-11-28", "21:00"), P("done", "2026-12-05", "21:00"), P("imp", "2026-12-06", "21:00")];
+  const existing = [E("same", "2026-12-03"), E("moved", "2026-12-04"), E("past", "2026-11-28"), E("done", "2026-12-05", "20:00", { attendance: { S1: "Present" } }), E("imp", "2026-12-06", "20:00", { source: "import" }),
+    E("gone", "2026-12-07"), E("goneOld", "2026-11-27"), E("goneTouched", "2026-12-08", "20:00", { reportedAt: 1 }), E("makeup", "2026-12-09", "20:00", { source: "makeup" }), E("otherT", "2026-12-10", "20:00", { teacherId: "T2" })];
+  const d = SG.diffSessions({ planned, existing, today: "2026-11-30" });
+  assert.deepEqual(d.create.map((x) => x.id), ["new"]);
+  assert.deepEqual(d.update.map((x) => [x.id, x.data.time]), [["moved", "21:00"]]);
+  assert.deepEqual(d.remove.sort(), ["gone", "otherT"]);
+  assert.equal(d.unchanged, 1); assert.equal(d.kept, 3);                 // past, done, imp
+  const one = SG.diffSessions({ planned, existing, today: "2026-11-30", teacherIds: new Set(["T1"]) });
+  assert.deepEqual(one.remove, ["gone"], "dong bo rieng mot giao vien khong xoa buoi cua giao vien khac");
+  assert.equal(SG.diffSessions({ planned: [P("same", "2026-12-03")], existing: [E("same", "2026-12-03")], today: "2026-11-30" }).update.length, 0, "chay lai lan hai: khong ghi gi");
 });
 
 import * as RC from "../public/assets/rc-core.js";
@@ -381,3 +397,34 @@ test("demo-core: tao buoi demo, chot dang ky thanh hoc vien chinh thuc", () => {
   assert.equal(DM.validateEnroll({ courseId: "", teacherId: "T1", startDate: "2026-12-07" }), "Chọn khóa học.");
   assert.equal(DM.validateEnroll({ courseId: "A", teacherId: "T1", startDate: "2026-12-07" }), "");
 });
+
+import * as PK from "../public/assets/package-core.js";
+test("trang thai goi hoc: du lieu cu quy ve On Going / End / Hold / Cancelled", () => {
+  assert.deepEqual(["Processing", "Active", "", undefined, "on going", "OnGoing"].map(PK.pkgStatus), Array(6).fill("OnGoing"));
+  assert.deepEqual(["Done", "end", "END"].map(PK.pkgStatus), ["End", "End", "End"]);
+  assert.equal(PK.pkgStatus("hold"), "Hold"); assert.equal(PK.pkgStatus("Canceled"), "Cancelled"); assert.equal(PK.pkgStatus("Lạ"), "Lạ");
+  assert.equal(PK.pkgLabel("Processing"), "Đang diễn ra (On Going)"); assert.equal(PK.pkgLabel("Done"), "Dừng (End)");
+  assert.ok(PK.isOverdueOngoing({ status: "Processing", endDate: "2026-11-01" }, "2026-11-30"));
+  assert.ok(!PK.isOverdueOngoing({ status: "End", endDate: "2026-11-01" }, "2026-11-30"));
+  assert.equal(PK.studentStatusFrom(["End", "OnGoing"]), "Active"); assert.equal(PK.studentStatusFrom(["Done", "Hold"]), "Hold");
+  assert.equal(PK.studentStatusFrom(["Done"]), "Inactive"); assert.equal(PK.studentStatusFrom(["", undefined]), "");
+  assert.equal(DM.enrollPlan({ student: { sc: "X" }, courseId: "C", teacherId: "T", startDate: "2026-12-01" }).enrollment.data.status, "OnGoing");
+});
+test("demo: doi lich (buoi cu thanh Huy, tro sang buoi moi) va huy demo", () => {
+  const st = { sc: "D1", minutes: 25, stage: "demo" };
+  const old = { id: "D1_2026-12-01_1900_demo", date: "2026-12-01", time: "19:00", minutes: 50, kind: "demo", attendance: {} };
+  const r = DM.reschedulePlan({ student: st, old, date: "2026-12-03", time: "20:00", teacherId: "T2" });
+  assert.equal(r.create.id, "D1_2026-12-03_2000_demo"); assert.equal(r.create.data.minutes, 50, "giu thoi luong buoi cu");
+  assert.deepEqual(r.cancelOld, { id: old.id, data: { "attendance.D1": "Cancelled", rescheduledTo: r.create.id, cancelReason: "Đổi lịch demo" } });
+  assert.deepEqual([r.student.demoStatus, r.student.demoAt, r.student.demoSessionId], ["rescheduled", "2026-12-03 20:00", r.create.id]);
+  assert.ok(DM.reschedulePlan({ student: st, old, date: "2026-12-01", time: "19:00", teacherId: "T2" }).error);
+  assert.equal(DM.reschedulePlan({ student: st, old: { ...old, attendance: { D1: "Present" } }, date: "2026-12-03", time: "20:00", teacherId: "T2" }).cancelOld, null, "buoi da hoc khong bi huy");
+  const sessions = [old, { ...old, id: "past", date: "2026-11-20" }, { ...old, id: "main", kind: undefined }, { ...old, id: "done", date: "2026-12-02", attendance: { D1: "Absent" } }];
+  const c = DM.cancelDemoPlan({ student: st, sessions, today: "2026-11-30", reason: "Không chốt", now: 5 });
+  assert.deepEqual(c.sessions.map((x) => x.id), [old.id]);
+  assert.deepEqual(c.student, { demoStatus: "cancelled", status: "Inactive", demoCancelReason: "Không chốt", demoCancelledAt: 5 });
+  assert.equal(DM.demoStatusOf({}), ""); assert.equal(DM.demoStatusOf({ demoStatus: "rescheduled" }), "rescheduled");
+  const g = SG.generateSessions({ schedules: { T1: { "0_0900": { t: "Anna" }, "1_0900": { t: "Bao" } } }, students: [{ sc: "D1", fullName: "Anna", stage: "demo", demoStatus: "cancelled" }, { sc: "D2", fullName: "Bao", stage: "demo" }], from: "2026-11-02", to: "2026-11-03" });
+  assert.deepEqual(g.sessions.map((x) => x.data.scs[0]), ["D2"], "demo da huy khong tao buoi tu luoi"); assert.equal(g.unresolved.length, 0);
+});
+

@@ -1,10 +1,12 @@
 // Loi nhap danh sach hoc vien tu sheet "SL-Going" (khong dung DOM de kiem thu bang node --test).
 // Dau vao: rows = mang cac dong (moi dong la mang o) doc tu xlsx/csv. Dau ra: ban ghi da chuan hoa + canh bao "can kiem".
 import { normName } from "./grid-core.js";
+import { studentStatusFrom } from "./package-core.js";
 
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const COURSE_MAP = { "esl speaking": "ESL_SP", "esl adult": "ESL_AD", "ielts speaking": "IELTS_SP", "ielts writing": "IELTS_WR", "ielts speaking+writing": "IELTS_SW", "business speaking": "BIZ_EN", "business english": "BIZ_EN", "visa interview": "VISA_F1", "visa f1": "VISA_F1" };
-const STATUS_MAP = { done: "Done", processing: "Processing", cancelled: "Cancelled", canceled: "Cancelled", hold: "Hold" };
+// Trạng thái gói chuẩn (xem package-core): Processing trong file = Đang diễn ra (OnGoing), Done = Dừng (End).
+const STATUS_MAP = { done: "End", end: "End", processing: "OnGoing", ongoing: "OnGoing", "on going": "OnGoing", cancelled: "Cancelled", canceled: "Cancelled", hold: "Hold" };
 const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
 export const slug = (s) => normName(s).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase();
 
@@ -168,8 +170,7 @@ export function buildWrites(parsed, opts) {
       enrollments++;
       if (r.paid || r.invoice) writes.push({ path: `billing/${eid}`, data: { sc, packageSc: r.sc, enrollmentId: eid, agencyId: r.agencyId, paid: r.paid, invoice: r.invoice } });
     }
-    const sts = rs.map((r) => r.status);
-    const status = sts.includes("Processing") ? "Active" : sts.includes("Hold") ? "Hold" : sts.some(Boolean) ? "Inactive" : "";
+    const status = studentStatusFrom(rs.map((r) => r.status));
     const meet = [...rs].reverse().find((r) => r.meetLink)?.meetLink || "";
     writes.push({ path: `students/${sc}`, data: {
       fullName: mostCommon(rs.map((r) => r.name)) || last.name, agencyId: last.agencyId, ...(meet ? { meetLink: meet } : {}), ...(status ? { status } : {}),

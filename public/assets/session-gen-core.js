@@ -29,12 +29,14 @@ export function generateSessions({ schedules, students, from, to, existing = new
   const byName = new Map();
   for (const s of students) { const k = normName(s.fullName); if (k) (byName.get(k) || byName.set(k, []).get(k)).push(s); }
   const days = [...dateRange(from, to)], sessions = [], unresolved = new Map(), usedIds = new Set(); let skippedExisting = 0;
-  for (const [teacherId, cells] of Object.entries(schedules)) {
+  // thứ tự giáo viên cố định (theo mã) để id buổi học luôn giống nhau dù đồng bộ toàn bộ hay một giáo viên
+  for (const [teacherId, cells] of Object.entries(schedules).sort(([a], [b]) => a.localeCompare(b))) {
     const runs = runsOf(cells);
     for (const day of days) for (const run of runs.filter((r) => r.col === day.col).sort((a, b) => a.row - b.row)) {
       const scs = [], hits = [], agencyIds = new Set(), flags = [];
       for (const name of splitNames(run.text)) {
         const hit = byName.get(normName(name));
+        if (hit?.length === 1 && hit[0].stage === "demo" && hit[0].demoStatus === "cancelled") continue;   // demo đã hủy: tên còn trên lưới cũng không tạo buổi
         if (hit?.length === 1) { scs.push(hit[0].sc); hits.push(hit[0]); if (hit[0].agencyId) agencyIds.add(hit[0].agencyId); }
         else { const key = `${teacherId}|${name}|${hit?.length ? "trung ten" : "khong co"}`; unresolved.set(key, { teacherId, name, reason: hit?.length ? "ambiguous" : "missing", count: (unresolved.get(key)?.count || 0) + 1 }); }
       }
@@ -48,4 +50,32 @@ export function generateSessions({ schedules, students, from, to, existing = new
   }
   const perTeacher = {}; for (const s of sessions) perTeacher[s.data.teacherId] = (perTeacher[s.data.teacherId] || 0) + 1;
   return { sessions, unresolved: [...unresolved.values()], skippedExisting, perTeacher };
+}
+
+// ---- Dong bo lich -> buoi hoc: chi ghi phan thay doi ----
+// Buoi da "dung toi" (da diem danh, da bao cao, da chot luong, co noi dung) hoac khong do luoi tao ra (nhap bao cao cu, hoc bu, demo)
+// thi khong bao gio bi sua hay xoa.
+const SYNC_FIELDS = ["date", "time", "minutes", "teacherId", "scs", "agencyIds", "kind"];
+export const isTouched = (s) => !!(s.locked || s.reportedAt || s.topic || s.lesson || s.feedback || Object.values(s.attendance || {}).some(Boolean));
+const same = (a, b) => SYNC_FIELDS.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
+// planned: ket qua generateSessions (goi voi existing rong de id on dinh); existing: buoi da co trong cung khoang ngay;
+// today: ngay hom nay (YYYY-MM-DD). Ngay da qua: chi tao buoi con thieu, khong sua, khong xoa.
+// teacherIds (tuy chon, Set): chi xoa buoi cua cac giao vien nay (khi dong bo rieng mot giao vien).
+// Tra ve { create:[{id,data}], update:[{id,data}], remove:[id], unchanged, kept }.
+export function diffSessions({ planned, existing, today, teacherIds = null }) {
+  const ex = new Map(existing.map((s) => [s.id, s])), plannedIds = new Set(planned.map((p) => p.id));
+  const create = [], update = [], remove = []; let unchanged = 0, kept = 0;
+  for (const p of planned) {
+    const e = ex.get(p.id);
+    if (!e) { create.push(p); continue; }
+    if (e.source !== "schedule" || isTouched(e) || p.data.date < today) { kept++; continue; }
+    if (same(e, p.data)) { unchanged++; continue; }
+    update.push({ id: p.id, data: Object.fromEntries(SYNC_FIELDS.map((k) => [k, p.data[k] ?? null])) });
+  }
+  for (const e of existing) {
+    if (plannedIds.has(e.id) || e.date < today || e.source !== "schedule" || isTouched(e)) continue;
+    if (teacherIds && !teacherIds.has(e.teacherId)) continue;
+    remove.push(e.id);
+  }
+  return { create, update, remove, unchanged, kept };
 }

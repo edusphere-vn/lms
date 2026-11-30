@@ -109,7 +109,8 @@ service cloud.firestore {
         || (isTeacher() && resource.data.teacherId == request.auth.token.teacherId)
         || (isStudent() && request.auth.token.sc in resource.data.scs)
         || (isAgency() && request.auth.token.agencyId in resource.data.agencyIds);
-      allow create, delete: if isAdmin() && notLocked(request.resource.data);
+      allow create: if isAdmin() && notLocked(request.resource.data);
+      allow delete: if isAdmin() && notLocked(resource.data);   // xoa: xet ban dang luu (request.resource khong co khi xoa)
       allow update: if (isAdmin() && notLocked(resource.data))
         || (isTeacher() && notLocked(resource.data)
             && resource.data.teacherId == request.auth.token.teacherId

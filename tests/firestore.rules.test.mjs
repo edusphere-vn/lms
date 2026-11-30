@@ -1,12 +1,13 @@
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
 import { readFileSync } from "fs";
-import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, where } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from "firebase/firestore";
 const env = await initializeTestEnvironment({ projectId: "esvn-lms", firestore: { rules: readFileSync("firestore.rules","utf8"), host:"127.0.0.1", port:8080 }});
 await env.withSecurityRulesDisabled(async (c) => {
   const d = c.firestore();
   await setDoc(doc(d,"students/ES112"), { teacherIds:["T1"], agencyId:"OEC" });
   await setDoc(doc(d,"sessions/s1"), { teacherId:"T1", scs:["ES112"], agencyIds:["OEC"], attendance:{ES112:"Present"}, feedback:"x" });
   await setDoc(doc(d,"sessions/s2"), { teacherId:"T1", scs:["ES112"], agencyIds:["OEC"], locked:true });
+  await setDoc(doc(d,"sessions/s9"), { teacherId:"T1", scs:["ES112"], agencyIds:["OEC"], source:"schedule" });
   await setDoc(doc(d,"sessions/s3"), { teacherId:"T2", scs:["ES999"], agencyIds:["X"] });
   await setDoc(doc(d,"users/u1"), { role:"teacher", mustChangePassword:true });
   await setDoc(doc(d,"billing/b1"), { invoice: 100 });
@@ -39,6 +40,9 @@ await T("teacher cannot change date/teacher", assertFails(updateDoc(doc(t,"sessi
 await T("teacher cannot edit locked session", assertFails(updateDoc(doc(t,"sessions/s2"), { feedback:"late" })));
 await T("admin cannot edit locked session", assertFails(updateDoc(doc(a,"sessions/s2"), { feedback:"late" })));
 await T("admin edits normal session", assertSucceeds(updateDoc(doc(a,"sessions/s1"), { topic:"t" })));
+await T("teacher cannot delete session", assertFails(deleteDoc(doc(t,"sessions/s9"))));
+await T("admin cannot delete locked session", assertFails(deleteDoc(doc(a,"sessions/s2"))));
+await T("admin deletes unlocked session (dong bo lich xoa buoi khong con tren luoi)", assertSucceeds(deleteDoc(doc(a,"sessions/s9"))));
 await T("student reads own session", assertSucceeds(getDoc(doc(s,"sessions/s1"))));
 await T("other student blocked", assertFails(getDoc(doc(s2,"sessions/s1"))));
 await T("agency reads its session", assertSucceeds(getDoc(doc(ag,"sessions/s1"))));

@@ -5,6 +5,7 @@ import { sessionStatus, attendancePill } from "./sessions-filter.js";
 import { evalId, kindOf } from "./eval-core.js";
 import { rowsOf } from "./data.js";
 import { isDemo } from "./demo-core.js";
+import { isOngoing, isOverdueOngoing } from "./package-core.js";
 import { h, dmy, dm, iso, pill } from "./dom.js";
 import { requestOpen } from "./dossiers-admin.js";
 
@@ -20,7 +21,7 @@ export async function renderDashboard(main, { db, alive = () => true, go = () =>
   const sessions = rowsOf(ms), evals = rowsOf(evs);
   let pending = evals.filter((e) => e.status === "Submitted");
   const activeT = ts.docs.filter((d) => (d.data().status || "Active") === "Active").length, activeS = ss.docs.filter((d) => (d.data().status || "Active") === "Active" && !isDemo(d.data())).length, demoS = ss.docs.filter((d) => (d.data().status || "Active") === "Active" && isDemo(d.data())).length;   // Demo chưa là học viên chính thức
-  const activeE = es.docs.filter((d) => (d.data().status || "Active") === "Active").length;
+  const enr = rowsOf(es), activeE = enr.filter(isOngoing).length, overdueE = enr.filter((e) => isOverdueOngoing(e, today)).length;   // gói Đang diễn ra mà đã qua ngày kết thúc
   const counted = sessions.filter((s) => s.kind !== "demo" && ["Present", "Absent"].includes(sessionStatus(s))).length;
   const unreported = sessions.filter((s) => s.date < today && sessionStatus(s) === "").length, makeups = pendingMakeups(sessions).length;
   const todays = sessions.filter((s) => s.date === today).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
@@ -36,6 +37,7 @@ export async function renderDashboard(main, { db, alive = () => true, go = () =>
     ...near9.map((x) => ({ tone: "amber", node: [link(x.sc), ` đã học 9/10 buổi RC${x.no}, sắp đến mốc Evaluation`], act: ["Mở hồ sơ", () => { requestOpen(x.sc); go("dossiers"); }] })),
     unreported ? { tone: "rose", node: [h("strong", {}, unreported), " buổi quá hạn chưa điểm danh trong tháng này"], act: ["Xem buổi học", () => go("sessions")] } : null,
     makeups ? { tone: "amber", node: [h("strong", {}, makeups), " buổi hủy chưa có buổi học bù trong tháng này"], act: ["Mở RC và học bù", () => go("schedule")] } : null,
+    overdueE ? { tone: "amber", node: [h("strong", {}, overdueE), " gói học đã qua ngày kết thúc nhưng vẫn ở trạng thái Đang diễn ra (chuyển sang Dừng hoặc gia hạn)"], act: ["Xem học viên", () => go("students")] } : null,
     { tone: "slate", node: ["Kỳ lương tháng này kết thúc ngày ", h("strong", {}, dm(last))], act: ["Tính lương", () => go("payroll")] },
   ].filter(Boolean);
   const evBox = h("div", { class: "action-list", id: "overviewPendingEvals" }), evBadge = h("span", {});

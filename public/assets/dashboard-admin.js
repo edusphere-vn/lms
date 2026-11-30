@@ -4,6 +4,7 @@ import { pendingMakeups } from "./rc-core.js";
 import { sessionStatus, attendancePill } from "./sessions-filter.js";
 import { evalId, kindOf } from "./eval-core.js";
 import { rowsOf } from "./data.js";
+import { isDemo } from "./demo-core.js";
 import { h, dmy, dm, iso, pill } from "./dom.js";
 import { requestOpen } from "./dossiers-admin.js";
 
@@ -18,9 +19,9 @@ export async function renderDashboard(main, { db, alive = () => true, go = () =>
   const teachers = Object.fromEntries(ts.docs.map((d) => [d.id, d.data().name || d.id])), students = Object.fromEntries(ss.docs.map((d) => [d.id, d.data().fullName || d.id]));
   const sessions = rowsOf(ms), evals = rowsOf(evs);
   let pending = evals.filter((e) => e.status === "Submitted");
-  const activeT = ts.docs.filter((d) => (d.data().status || "Active") === "Active").length, activeS = ss.docs.filter((d) => (d.data().status || "Active") === "Active").length;
+  const activeT = ts.docs.filter((d) => (d.data().status || "Active") === "Active").length, activeS = ss.docs.filter((d) => (d.data().status || "Active") === "Active" && !isDemo(d.data())).length, demoS = ss.docs.filter((d) => (d.data().status || "Active") === "Active" && isDemo(d.data())).length;   // Demo chưa là học viên chính thức
   const activeE = es.docs.filter((d) => (d.data().status || "Active") === "Active").length;
-  const counted = sessions.filter((s) => ["Present", "Absent"].includes(sessionStatus(s))).length;
+  const counted = sessions.filter((s) => s.kind !== "demo" && ["Present", "Absent"].includes(sessionStatus(s))).length;
   const unreported = sessions.filter((s) => s.date < today && sessionStatus(s) === "").length, makeups = pendingMakeups(sessions).length;
   const todays = sessions.filter((s) => s.date === today).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
   // RC chạm mốc: buổi thứ 10 (hoặc 9) trong 60 ngày gần đây mà học viên chưa có đánh giá cho RC đó
@@ -48,7 +49,7 @@ export async function renderDashboard(main, { db, alive = () => true, go = () =>
       : [h("p", { class: "note" }, "Không có đánh giá nào đang chờ duyệt.")]));
   };
   main.replaceChildren(
-    h("div", { class: "kpi-grid", id: "dashStats" }, kpi("Học viên đang học", activeS, `Với ${activeT} giáo viên, ${activeE} gói học đang chạy`, "1-on-1"), kpi("Buổi học hôm nay", todays.length, "Gồm chính khóa và học bù", dmy(today), "emerald"),
+    h("div", { class: "kpi-grid", id: "dashStats" }, kpi("Học viên đang học", activeS, `Với ${activeT} giáo viên, ${activeE} gói học đang chạy${demoS ? `, ${demoS} đang học thử` : ""}`, "1-on-1"), kpi("Buổi học hôm nay", todays.length, "Gồm chính khóa và học bù", dmy(today), "emerald"),
       kpi("RC chạm mốc 10 buổi", done10.length, "Đủ điều kiện nhập Evaluation", "Chu kỳ RC"), kpi("Đánh giá chờ duyệt", pending.length, "Chờ admin duyệt công khai cho học viên và agency", "Chờ duyệt", "amber")),
     h("div", { class: "overview-split" },
       h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "Việc cần xử lý ưu tiên"), h("p", { class: "card-subtitle" }, "Mốc RC 9/10 buổi, buổi chưa điểm danh và học bù")), pill(`${todo.length} việc`, "slate")),

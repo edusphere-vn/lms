@@ -24,7 +24,7 @@ export function runsOf(cells) {
   }
   return out;
 }
-// schedules: {teacherId: cells}; students: [{sc, fullName, agencyId}]; existing: Set(id) cua buoi da co trong khoang ngay.
+// schedules: {teacherId: cells}; students: [{sc, fullName, agencyId, stage}] (stage "demo": buoi chi gom hoc vien demo duoc danh dau kind "demo"); existing: Set(id) cua buoi da co trong khoang ngay.
 export function generateSessions({ schedules, students, from, to, existing = new Set() }) {
   const byName = new Map();
   for (const s of students) { const k = normName(s.fullName); if (k) (byName.get(k) || byName.set(k, []).get(k)).push(s); }
@@ -32,10 +32,10 @@ export function generateSessions({ schedules, students, from, to, existing = new
   for (const [teacherId, cells] of Object.entries(schedules)) {
     const runs = runsOf(cells);
     for (const day of days) for (const run of runs.filter((r) => r.col === day.col).sort((a, b) => a.row - b.row)) {
-      const scs = [], agencyIds = new Set(), flags = [];
+      const scs = [], hits = [], agencyIds = new Set(), flags = [];
       for (const name of splitNames(run.text)) {
         const hit = byName.get(normName(name));
-        if (hit?.length === 1) { scs.push(hit[0].sc); if (hit[0].agencyId) agencyIds.add(hit[0].agencyId); }
+        if (hit?.length === 1) { scs.push(hit[0].sc); hits.push(hit[0]); if (hit[0].agencyId) agencyIds.add(hit[0].agencyId); }
         else { const key = `${teacherId}|${name}|${hit?.length ? "trung ten" : "khong co"}`; unresolved.set(key, { teacherId, name, reason: hit?.length ? "ambiguous" : "missing", count: (unresolved.get(key)?.count || 0) + 1 }); }
       }
       if (!scs.length) continue;
@@ -43,7 +43,7 @@ export function generateSessions({ schedules, students, from, to, existing = new
       let id = `${scs[0]}_${day.iso}`;
       if (existing.has(id) || usedIds.has(id)) { const alt = `${id}_${time.replace(":", "")}`; if (existing.has(id) && !usedIds.has(id)) { skippedExisting++; continue; } id = alt; if (existing.has(id)) { skippedExisting++; continue; } }
       usedIds.add(id);
-      sessions.push({ id, data: { date: day.iso, time, minutes: run.rows * MINUTES_PER_CELL, teacherId, scs, agencyIds: [...agencyIds], attendance: {}, rcNo: null, rcSeq: null, flags, source: "schedule" } });
+      sessions.push({ id, data: { date: day.iso, time, minutes: run.rows * MINUTES_PER_CELL, teacherId, scs, agencyIds: [...agencyIds], attendance: {}, rcNo: null, rcSeq: null, flags, source: "schedule", ...(hits.every((x) => x.stage === "demo") ? { kind: "demo" } : {}) } });
     }
   }
   const perTeacher = {}; for (const s of sessions) perTeacher[s.data.teacherId] = (perTeacher[s.data.teacherId] || 0) + 1;

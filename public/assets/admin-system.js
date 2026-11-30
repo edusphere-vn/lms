@@ -1,10 +1,24 @@
 // Trang Hệ thống của admin: nhập báo cáo cũ, nhập học viên, sao lưu JSON, nạp cấu hình mặc định, cập nhật tên giáo viên cho học viên.
-import { db, collection, getDocs, doc, writeBatch } from "./firebase.js";
+import { db, collection, getDocs, doc, setDoc, writeBatch } from "./firebase.js";
 import { commitOps } from "./admin-entities.js";
 import { CONFIG, COURSES, RUBRICS } from "./defaults.js";
 import { openImport } from "./import-students.js";
 import { renderReports } from "./reports-import.js";
 import { h } from "./dom.js";
+
+// Đơn giá lương mặc định toàn hệ thống (config/<khóa>.value). Đơn giá riêng của từng giáo viên (trang Giáo viên) thắng mức này, trừ lớp demo.
+const RATE_FIELDS = [["rate_25", "Buổi 25 phút"], ["rate_50", "Buổi 50 phút"], ["rate_100", "Buổi 100 phút"], ["rate_absent_25", "Học viên vắng, 25 phút"], ["rate_absent_50", "Học viên vắng, 50 phút"], ["rate_absent_100", "Học viên vắng, 100 phút"],
+  ["rate_demo", "Phí lớp demo (mỗi buổi, mọi giáo viên)"]];
+async function rateCard(sysCard, run) {
+  const cfg = Object.fromEntries((await getDocs(collection(db, "config")).catch(() => ({ docs: [] }))).docs.map((d) => [d.id, d.data()]));
+  const inputs = Object.fromEntries(RATE_FIELDS.map(([k]) => [k, h("input", { type: "number", min: "0", step: "any", "data-rate": k, class: "input-control", value: cfg[k]?.value ?? CONFIG[k]?.value ?? 0, style: "width:130px" })]));
+  return sysCard("Đơn giá lương mặc định", "Phí giáo viên theo buổi (VND). Lớp demo mặc định 0; sau này thêm bonus chỉ cần sửa một số ở đây.",
+    h("div", { class: "action-list" }, RATE_FIELDS.map(([k, label]) => h("div", { class: "action-item" }, h("span", {}, label), inputs[k]))),
+    h("button", { class: "btn btn-primary", id: "saveRates", type: "button", onclick: run(async () => {
+      for (const [k] of RATE_FIELDS) { const v = Number(inputs[k].value); if (!Number.isFinite(v) || v < 0) throw new Error("Đơn giá phải là số không âm."); }
+      await Promise.all(RATE_FIELDS.map(([k]) => setDoc(doc(db, "config", k), { value: Number(inputs[k].value), note: CONFIG[k]?.note || "" }, { merge: true })));
+      return "Đã lưu đơn giá. Áp dụng khi tính lương từ giờ."; }) }, "Lưu đơn giá"));
+}
 
 export async function renderSystem(main, c) {
   const { dlg, reload: render } = c;
@@ -24,6 +38,7 @@ export async function renderSystem(main, c) {
         const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })), download: `lms-backup-${new Date().toISOString().slice(0, 10)}.json` }); document.body.append(a); a.click(); a.remove();
         return "Đã tải bản sao lưu."; }) }, "Tải xuống bản sao lưu JSON"),
       h("p", { class: "note" }, "Sao lưu tự động mỗi đêm ra Google Sheet: xem docs/HUONG_DAN_SAO_LUU.md.")),
+    await rateCard(sysCard, run),
     sysCard("Cấu hình mặc định", "10 buổi/RC, đơn giá lương tạm thời, khóa học, bảng quy đổi CEFR/IELTS",
       h("p", { class: "note" }, "Chỉ ghi những mục chưa có, không đè dữ liệu đã sửa."),
       h("button", { class: "btn btn-secondary", id: "seed", type: "button", onclick: run(async () => `Đã thêm ${await seedDefaults()} mục mới.`) }, "Nạp dữ liệu mặc định")),

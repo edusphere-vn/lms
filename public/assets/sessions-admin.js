@@ -45,7 +45,7 @@ export async function renderSessions(main, { db, alive = () => true, go = () => 
       h("td", {}, h("div", { class: "cell-main" }, dmy(s.date)), h("div", { class: "cell-sub mono" }, s.time ? `${s.time}-${endTime(s.time, s.minutes || 25)}` : "Chưa rõ giờ")),
       h("td", {}, (s.scs || []).map((sc, i) => [i ? ", " : "", h("button", { type: "button", class: "name-link", onclick: () => { requestOpen(sc); go("dossiers"); } }, names[sc] || sc)]), h("div", { class: "cell-sub" }, `${s.minutes || 25} phút` + ((s.scs || []).length > 1 ? " · lớp nhóm" : ""))),
       h("td", {}, teachers.find((t) => t.id === s.teacherId)?.name || s.teacherId || ""),
-      h("td", {}, s.makeupOf ? pill("Học bù (0 RC)", "amber") : pill("Chính khóa", "blue")),
+      h("td", {}, s.kind === "demo" ? pill("Demo (0 RC)", "amber") : s.makeupOf ? pill("Học bù (0 RC)", "amber") : pill("Chính khóa", "blue")),
       h("td", {}, statusCell(s)),
       h("td", {}, s.rcNo ? pill(`RC #${s.rcNo}: ${s.rcSeq}/10`, s.rcSeq >= 10 ? "emerald" : s.rcSeq >= 9 ? "amber" : "slate") : h("span", { class: "note" }, "—")),
       h("td", { class: "actions-cell" }, (s.scs || []).length === 1 ? h("button", { class: s.topic || s.lesson || s.feedback ? "btn btn-secondary btn-xs" : "btn btn-soft btn-xs", type: "button", title: s.topic || "", onclick: () => open(s) }, s.topic || s.lesson || s.feedback ? "Sửa báo cáo" : "Viết báo cáo") : null,

@@ -6,6 +6,8 @@ import { rowsOf, callApi, writeInBatches } from "./data.js";
 import { openImport } from "./import-students.js";
 import { requestOpen } from "./dossiers-admin.js";
 import { slotsForName, DAYS, normName } from "./grid-core.js";
+import { MINUTE_OPTIONS, STAGES, stageOf, isDemo } from "./demo-core.js";
+import { openDemoDialog, openEnrollDialog } from "./admin-demo.js";
 import { h, dmy, pill, safeUrl } from "./dom.js";
 
 const dlg = document.getElementById("dlg");
@@ -17,12 +19,15 @@ const ENTITIES = {
     { k: "teacherId", label: "Mã GV", req: true }, { k: "name", label: "Tên", req: true },
     { k: "shift", label: "Ca làm việc", type: "select", options: [["", "—"], ["morning", "Sáng"], ["afternoon", "Chiều tối"], ["evening", "Chỉ tối"], ["mixed", "Linh hoạt"]] },
     { k: "rate25", label: "Lương buổi 25p", type: "number" }, { k: "rate50", label: "Lương buổi 50p", type: "number" },
-    { k: "rateAbsent25", label: "Vắng 25p", type: "number" }, { k: "rateAbsent50", label: "Vắng 50p", type: "number" },
+    { k: "rate100", label: "Lương buổi 100p", type: "number" },
+    { k: "rateAbsent25", label: "Vắng 25p", type: "number" }, { k: "rateAbsent50", label: "Vắng 50p", type: "number" }, { k: "rateAbsent100", label: "Vắng 100p", type: "number" },
     { k: "status", label: "Trạng thái", type: "select", options: STATUS } ] },
   students: { title: "Học viên", coll: "students", id: "sc", role: "student", account: true, fields: [
     { k: "sc", label: "Mã SC", req: true }, { k: "fullName", label: "Họ tên", req: true },
     { k: "agencyId", label: "Agency", type: "select", options: () => [["", "—"], ...(cache.agencies || []).map((a) => [a.agencyId, a.name || a.agencyId])] },
-    { k: "meetLink", label: "Link Meet" }, { k: "isNew", label: "Học viên mới / học thử", type: "bool" },
+    { k: "meetLink", label: "Link Meet" },
+    { k: "stage", label: "Giai đoạn", type: "select", options: STAGES, def: "demo" },   // Demo: học thử, chưa vào danh sách Enrolled; "Chốt đăng ký" chuyển thành Enrolled
+    { k: "minutes", label: "Thời lượng buổi học", type: "select", num: true, options: [["", "—"], ...MINUTE_OPTIONS.map((m) => [String(m), `${m} phút`])] },
     { k: "teacherIds", label: "Giáo viên", type: "teachers" },
     { k: "targetScore", label: "Mục tiêu (vd. IELTS 7.0)", hide: true }, { k: "objectives", label: "Mục tiêu chi tiết", type: "textarea", hide: true },
     { k: "status", label: "Trạng thái", type: "select", options: STATUS } ] },
@@ -41,6 +46,8 @@ const ENTITIES = {
     { k: "status", label: "Trạng thái", type: "select", options: STATUS } ] },
 };
 const cache = {};     // cache[collection] = [docs]
+// Số trên menu: học viên Demo chưa vào danh sách Enrolled nên không tính.
+const badgeCount = (coll) => (cache[coll] || []).filter((r) => coll !== "students" || !isDemo(r)).length;
 const teacherName = (id) => (cache.teachers || []).find((t) => t.teacherId === id)?.name || id;
 let accounts = [];     // users/*
 let shell = null;      // khung giao diện (appshell), nhận từ trang khi vẽ
@@ -50,6 +57,7 @@ async function load(coll) {
   const snap = await getDocs(collection(db, coll));
   cache[coll] = snap.docs.map((d) => ({ ...d.data(), [ENTITIES[coll]?.id || "id"]: d.id }));
   cache[coll].sort((a, b) => String(a[ENTITIES[coll]?.id] ?? "").localeCompare(String(b[ENTITIES[coll]?.id] ?? "")));
+  if (coll === "students") for (const s of cache.students) s.stage = stageOf(s);   // học viên cũ chưa có giai đoạn = đã chính thức
 }
 async function loadAccounts() { accounts = (await getDocs(collection(db, "users"))).docs.map((d) => ({ uid: d.id, ...d.data() })); }
 const accountFor = (ent, id) => accounts.find((u) => u.role === ent.role && u[ent.role === "teacher" ? "teacherId" : ent.role === "student" ? "sc" : "agencyId"] === id);
@@ -60,7 +68,7 @@ const display = (f, v) => {
   if (f.type === "bool") return v ? "Có" : "Không";
   if (f.type === "tags") return Array.isArray(v) ? v.join(", ") : v;
   if (f.type === "teachers") return (Array.isArray(v) ? v : []).map(teacherName).join(", ");
-  if (f.type === "select") { const o = (typeof f.options === "function" ? f.options() : f.options).find(([val]) => val === v); return o ? o[1] : v; }
+  if (f.type === "select") { const o = (typeof f.options === "function" ? f.options() : f.options).find(([val]) => val === String(v)); return o ? o[1] : v; }
   return v;
 };
 // Cột hiển thị trong bảng của từng danh mục (giống file mẫu: cột tên in đậm kèm dòng phụ, nhãn trạng thái dạng pill)
@@ -73,11 +81,13 @@ const LIST = {
     ["Giáo viên", (r, ent) => [nameLink(ent, r, r.name || r.teacherId), h("div", { class: "cell-sub" }, r.teacherId)]],
     ["Tài khoản đăng nhập", (r, ent, acc) => acc ? h("span", { class: "mono" }, acc.username) : h("span", { class: "note" }, "Chưa có")],
     ["Ca làm việc", (r) => r.shift ? pill(SHIFT[r.shift] || r.shift, "blue") : "—"],
-    ["Đơn giá 25p / 50p", (r) => h("span", { class: "mono" }, `${money(r.rate25)} / ${money(r.rate50)}`)],
+    ["Đơn giá 25p / 50p / 100p", (r) => h("span", { class: "mono" }, `${money(r.rate25)} / ${money(r.rate50)} / ${money(r.rate100)}`)],
     ["Số HV phụ trách", (r, ent) => countPill(ent, r)],
     ["Trạng thái", (r) => statusPill(r.status)] ] },
   students: { head: "Danh sách Học viên 1-1", desc: "Bấm vào tên học viên để mở Hồ sơ lớp, báo cáo buổi và RC Evaluation", unit: "học viên", cols: [
-    ["Học viên", (r, ent, acc) => [nameLink(ent, r, r.fullName || r.sc), h("div", { class: "cell-sub" }, [r.sc, acc?.username].filter(Boolean).join(" · "), r.isNew ? " · " : "", r.isNew ? h("span", { class: "tag" }, "Mới / học thử") : null)]],
+    ["Học viên", (r, ent, acc) => [nameLink(ent, r, r.fullName || r.sc), h("div", { class: "cell-sub" }, [r.sc, acc?.username].filter(Boolean).join(" · "))]],
+    ["Giai đoạn", (r) => isDemo(r) ? pill("Demo", "amber") : pill("Enrolled", "emerald")],
+    ["Thời lượng", (r) => r.minutes ? h("span", { class: "mono" }, `${r.minutes} phút`) : h("span", { class: "note" }, "—")],
     ["Giáo viên", (r) => (r.teacherIds || []).map(teacherName).join(", ") || "—"],
     ["Agency", (r) => (cache.agencies || []).find((a) => a.agencyId === r.agencyId)?.name || r.agencyId || "—"],
     ["Link Meet", (r) => r.meetLink ? h("a", { href: r.meetLink, target: "_blank", rel: "noopener", class: "pill pill-blue" }, "Mở link") : h("span", { class: "note" }, "Chưa có")],
@@ -109,9 +119,9 @@ const countPill = (ent, r) => h("button", { type: "button", class: "pill pill-bl
 // Trang danh mục (giáo viên, học viên, agency, khóa học, tài liệu, thông báo): hàng tìm kiếm + lọc, thẻ chứa bảng; bấm tên để mở hồ sơ hoặc ngăn kéo danh sách học viên
 async function renderEntity(main, key, alive) {
   const ent = ENTITIES[key], list = LIST[key];
-  await Promise.all([load(ent.coll), ent.coll === "students" ? Promise.all([load("agencies"), load("teachers")]) : null, ["teachers", "agencies"].includes(ent.coll) ? load("students") : null, ent.coll === "materials" ? load("courses") : null, ent.account ? loadAccounts() : null]);
+  await Promise.all([load(ent.coll), ent.coll === "students" ? Promise.all([load("agencies"), load("teachers"), load("courses")]) : null, ["teachers", "agencies"].includes(ent.coll) ? load("students") : null, ent.coll === "materials" ? load("courses") : null, ent.account ? loadAccounts() : null]);
   if (!alive()) return;
-  if (["teachers", "students", "agencies"].includes(ent.coll)) shell.setBadge(ent.coll, cache[ent.coll].length);
+  if (["teachers", "students", "agencies"].includes(ent.coll)) shell.setBadge(ent.coll, badgeCount(ent.coll));
   const cols = ent.fields.filter((f) => !f.hide);
   const rows = cache[ent.coll];
   // bo loc: o tim kiem (khong dau) + moi truong dang chon (select) la mot bo loc, rieng hoc vien co loc theo giao vien
@@ -128,7 +138,10 @@ async function renderEntity(main, key, alive) {
     tbody.replaceChildren(...(vis.length ? vis.map((r) => {
       const acc = ent.account ? accountFor(ent, r[ent.id]) : null;
       return h("tr", { "data-id": r[ent.id] }, list.cols.map(([, cell]) => h("td", {}, cell(r, ent, acc))),
-        h("td", { class: "actions-cell" }, h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openForm(ent, r) }, "Sửa"),
+        h("td", { class: "actions-cell" }, ent.coll === "students" && isDemo(r) ? [
+            h("button", { class: "btn btn-soft btn-xs", type: "button", "data-demo": r[ent.id], onclick: () => openDemoDialog({ db, dlg, student: r, teachers: cache.teachers || [], reload: render }) }, "Tạo lớp demo"),
+            h("button", { class: "btn btn-primary btn-xs", type: "button", "data-enroll": r[ent.id], onclick: () => openEnrollDialog({ db, dlg, student: r, teachers: cache.teachers || [], courses: cache.courses || [], reload: render }) }, "Chốt đăng ký")] : null,
+          h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openForm(ent, r) }, "Sửa"),
           ent.account ? h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openAccount(ent, r, acc) }, acc ? "Đặt lại mật khẩu" : "Tạo tài khoản") : null,
           h("button", { class: "btn btn-danger-soft btn-xs", type: "button", "data-del": r[ent.id], onclick: () => openDelete(ent, r, acc) }, "Xóa")));
     }) : [h("tr", {}, h("td", { colspan: list.cols.length + 1, class: "table-empty" }, rows.length ? "Không có kết quả phù hợp bộ lọc." : "Chưa có dữ liệu. Bấm nút thêm ở góc phải để tạo mục đầu tiên."))]));
@@ -176,7 +189,7 @@ function openForm(ent, row) {
     ent.fields.map((f) => {
       const val = row?.[f.k];
       let input;
-      if (f.type === "select") { input = h("select", {}, (typeof f.options === "function" ? f.options() : f.options).map(([v, l]) => h("option", { value: v, selected: v === (val ?? "") }, l))); }
+      if (f.type === "select") { input = h("select", {}, (typeof f.options === "function" ? f.options() : f.options).map(([v, l]) => h("option", { value: v, selected: v === String(val ?? f.def ?? "") }, l))); }
       else if (f.type === "bool") { input = h("input", { type: "checkbox", checked: (editing || val !== undefined) ? !!val : !!f.def }); }
       else if (f.type === "tags") { input = h("input", { value: Array.isArray(val) ? val.join(", ") : "" }); }
       else if (f.type === "textarea") { input = h("textarea", { rows: "5", required: !!f.req }, val ?? ""); }
@@ -200,6 +213,7 @@ function openForm(ent, row) {
       else if (f.type === "tags") data[f.k] = el.value.split(",").map((s) => s.trim()).filter(Boolean);
       else if (f.type === "teachers") data[f.k] = [...el.querySelectorAll("input:checked")].map((i) => i.value);
       else if (f.type === "number") { if (el.value !== "") data[f.k] = Number(el.value); }
+      else if (f.num) { if (el.value !== "") data[f.k] = Number(el.value); }
       else if (el.value !== "" || editing) data[f.k] = el.value.trim();
     }
     if (ent.coll === "materials" && !/^https:\/\/\S+$/.test(data.url || "")) { msg.textContent = "Link phải bắt đầu bằng https:// và không có khoảng trắng."; return; }
@@ -341,5 +355,5 @@ export const entityPage = (key) => ({ key: key, label: ENTITIES[key].title, titl
 // Số giáo viên / học viên / agency trên menu
 export function loadCounts(api) {
   shell = api;
-  Promise.all(["teachers", "students", "agencies"].map((c) => load(c).then(() => shell.setBadge(c, (cache[c] || []).length)))).catch(() => {});
+  Promise.all(["teachers", "students", "agencies"].map((c) => load(c).then(() => shell.setBadge(c, badgeCount(c))))).catch(() => {});
 }

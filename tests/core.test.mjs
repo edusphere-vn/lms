@@ -330,3 +330,54 @@ test("payroll allowance adds to total and creates row for teacher without sessio
   assert.equal(rows.length, 2); const a = rows.find((r) => r.teacherId === "T1"), b = rows.find((r) => r.teacherId === "T2");
   assert.equal(a.total, 200); assert.equal(a.allowance, 50); assert.equal(a.grand, 250); assert.equal(b.total, 0); assert.equal(b.grand, 30);
 });
+
+// ---- Thoi luong 25/50/100 phut, lop demo (phi giao vien = rate_demo, mac dinh 0), buoi demo khong tinh RC ----
+import { sessionPay, ratesFor } from "../public/assets/payroll-core.js";
+import * as DM from "../public/assets/demo-core.js";
+const ses = (o) => ({ id: "x", date: "2026-11-02", time: "09:00", minutes: 25, teacherId: "T1", scs: ["S1"], attendance: { S1: "Present" }, ...o });
+test("luong: 25/50/100 phut va vang theo tung muc", () => {
+  const r = ratesFor({}, {});
+  assert.deepEqual([25, 50, 100].map((m) => sessionPay(ses({ minutes: m }), r).amount), [100, 200, 400]);
+  assert.deepEqual([25, 50, 100].map((m) => sessionPay(ses({ minutes: m, attendance: { S1: "Absent" } }), r).amount), [25, 50, 100]);
+  assert.equal(ratesFor({ rate_100: { value: 500 } }, { rate100: 700 }).r100, 700, "don gia rieng cua giao vien thang cau hinh");
+  assert.equal(ratesFor({ rate_100: { value: 500 } }, {}).r100, 500);
+});
+test("luong: lop demo tra 0 mac dinh, dat rate_demo mot cho la doi cho moi buoi demo", () => {
+  const sessions = [ses({ id: "d1", kind: "demo", minutes: 50 }), ses({ id: "d2", kind: "demo", minutes: 100, attendance: { S1: "Absent" } }), ses({ id: "d3", kind: "demo", attendance: { S1: "Cancelled" } }), ses({ id: "n1", minutes: 50 })];
+  const [a] = computePayroll({ sessions, teachers: [{ id: "T1", name: "A" }], config: {} });
+  assert.equal(a.total, 200, "chi buoi chinh khoa 50p duoc tra");
+  assert.deepEqual([a.demo, a.present, a.absent, a.cancelled], [2, 1, 0, 1]);
+  assert.equal(a.lines.filter((l) => l.demo).length, 2);
+  const [b] = computePayroll({ sessions, teachers: [{ id: "T1", name: "A" }], config: { rate_demo: { value: 30 } } });
+  assert.equal(b.total, 200 + 30 + 30, "Present va Absent cua demo cung tra rate_demo; Cancelled van 0");
+  assert.equal(sessionPay(ses({ kind: "demo" }), ratesFor({ rate_demo: { value: 30 } }, { rate50: 999 })).amount, 30, "don gia rieng cua giao vien khong anh huong demo");
+});
+test("RC: buoi demo khong duoc danh so va khong can hoc bu", () => {
+  const list = [ses({ id: "d", kind: "demo", date: "2026-11-01" }), ses({ id: "a", date: "2026-11-02" }), ses({ id: "c", kind: "demo", date: "2026-11-03", attendance: { S1: "Cancelled" } })];
+  const { updates } = RC.recomputeRc(list);
+  const byId = Object.fromEntries(updates.map((u) => [u.id, u.data]));
+  assert.equal(byId.a.rcNo, 1); assert.equal(byId.a.rcSeq, 1, "buoi chinh khoa dau tien la buoi 1 du truoc do co buoi demo");
+  assert.ok(!byId.d || byId.d.rcNo === null);
+  assert.equal(RC.pendingMakeups(list).length, 0);
+});
+test("lap lich: buoi chi gom hoc vien demo duoc danh dau kind demo; bao cao hoc vien bo qua buoi demo", () => {
+  const cells = { "0_0900": { t: "Anna Le" }, "1_0900": { t: "Bao Tran" } };
+  const r = SG.generateSessions({ schedules: { T1: cells }, students: [{ sc: "D1", fullName: "Anna Le", stage: "demo" }, { sc: "E1", fullName: "Bao Tran", stage: "enrolled" }], from: "2026-11-02", to: "2026-11-03" });
+  const kinds = Object.fromEntries(r.sessions.map((s) => [s.data.scs[0], s.data.kind]));
+  assert.deepEqual(kinds, { D1: "demo", E1: undefined });
+  const rep = RP.buildReport({ sc: "D1", sessions: [ses({ scs: ["D1"], kind: "demo", attendance: { D1: "Present" } }), ses({ id: "y", scs: ["D1"], attendance: { D1: "Present" } })] });
+  assert.equal(rep.counted, 1);
+});
+test("demo-core: tao buoi demo, chot dang ky thanh hoc vien chinh thuc", () => {
+  assert.deepEqual(DM.MINUTE_OPTIONS, [25, 50, 100]);
+  assert.equal(DM.stageOf({}), "enrolled"); assert.equal(DM.stageOf({ stage: "demo" }), "demo");
+  const st = { sc: "ES9", agencyId: "AG1", minutes: 50, stage: "demo", teacherIds: ["T1"] };
+  const d = DM.demoSession({ student: st, date: "2026-12-01", time: "19:30", teacherId: "T1" });
+  assert.equal(d.id, "ES9_2026-12-01_1930_demo"); assert.equal(d.data.minutes, 50); assert.equal(d.data.kind, "demo"); assert.deepEqual(d.data.agencyIds, ["AG1"]);
+  assert.equal(DM.demoSession({ student: st, date: "2026-12-01", time: "19:30", teacherId: "T1", minutes: 100 }).data.minutes, 100);
+  const p = DM.enrollPlan({ student: st, courseId: "ESL_SP", teacherId: "T1", teacherName: "Jules", sessions: 40, startDate: "2026-12-07", now: 1 });
+  assert.equal(p.student.stage, "enrolled"); assert.equal(p.student.status, "Active"); assert.equal(p.student.minutes, 50);
+  assert.equal(p.enrollment.id, "ES9_2026-12-07"); assert.equal(p.enrollment.data.courseId, "ESL_SP"); assert.equal(p.enrollment.data.sessions, 40); assert.equal(p.enrollment.data.agencyId, "AG1");
+  assert.equal(DM.validateEnroll({ courseId: "", teacherId: "T1", startDate: "2026-12-07" }), "Chọn khóa học.");
+  assert.equal(DM.validateEnroll({ courseId: "A", teacherId: "T1", startDate: "2026-12-07" }), "");
+});

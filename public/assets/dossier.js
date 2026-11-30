@@ -65,7 +65,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
     const field = (label, key, ph) => h("div", { class: "fld" }, h("label", {}, label), h("textarea", { "data-f": key, rows: "3", placeholder: ph, disabled: locked }, s[key] || ""));
     const el = h("article", { class: "session" + (s.reportedAt ? " done" : ""), "data-id": s.id },
       h("header", {}, h("strong", {}, `${dmy(s.date)}${s.time ? " · " + s.time + "-" + endTime(s.time, s.minutes || 25) : ""}`), h("span", { class: "note" }, `${s.minutes || 25} phút`),
-        r ? h("span", { class: "tag rc" }, `RC${r.no} · buổi ${r.seq}`) : null, s.makeupOf ? h("span", { class: "tag" }, "Học bù") : null, locked ? h("span", { class: "tag" }, "Đã chốt lương") : null,
+        r ? h("span", { class: "tag rc" }, `RC${r.no} · buổi ${r.seq}`) : null, s.kind === "demo" ? h("span", { class: "tag" }, "Demo") : null, s.makeupOf ? h("span", { class: "tag" }, "Học bù") : null, locked ? h("span", { class: "tag" }, "Đã chốt lương") : null,
         role === "admin" && tname(s.teacherId) ? h("span", { class: "note" }, tname(s.teacherId)) : null, h("span", { style: "margin-left:auto" }, sel)),
       field("Progress (giáo trình / chủ đề)", "topic", "Ví dụ: OXFORD DISCOVERY 1"), field("Academic Performance (bài học, từ vựng, ngữ pháp)", "lesson", "Nội dung buổi học"), field("Class Participation (nhận xét)", "feedback", "Nhận xét về học viên"),
       h("div", { class: "row" }, msg, h("button", { class: "p", disabled: locked, onclick: async (e) => {

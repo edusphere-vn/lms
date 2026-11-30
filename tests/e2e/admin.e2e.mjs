@@ -27,6 +27,10 @@ await page.route("https://edusphere-lms-api.eduspherevn.workers.dev/**", async (
 page.setDefaultTimeout(8000);
 const SHOTS = process.env.SHOTS; const shot = async (pg, name) => { if (SHOTS) { await pg.waitForTimeout(500); await pg.screenshot({ path: `${SHOTS}/${name}.png` }); } };
 process.on('uncaughtException', async (e) => { console.log('ERRORS', errors.slice(0,5)); try { console.log((await page.locator('body').innerText()).slice(0,600)); if (SHOTS) await page.screenshot({ path: SHOTS + '/fail.png' }); } catch {} console.log('UNCAUGHT', e.message.split('\n').slice(0,3).join(' | '), (e.stack.match(/admin.e2e.mjs:\d+/) || [])[0]); process.exit(2); });
+// Tuần hiện tại (thứ Hai đến Chủ nhật): các màn hình lịch của giáo viên mặc định là tuần này, nên dữ liệu thử cũng đặt trong tuần này.
+const monOf = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const MON = isoD(monOf(new Date())), SUN = isoD(new Date(monOf(new Date()).getTime() + 6 * 864e5 + 3600e3));
 let pass = 0; const ok = (c, m) => { if (c) pass++; else { console.log("FAIL:", m); process.exitCode = 1; } };
 
 // 1. Dang nhap sai, roi dung + doi mat khau lan dau
@@ -43,8 +47,12 @@ ok((await getFirestore().doc(`users/${user.uid}`).get()).data().mustChangePasswo
 // 2. Nap du lieu mac dinh
 await page.click("nav button[data-nav=system]"); await page.click("#seed");
 await page.waitForFunction(() => /Đã thêm/.test(document.querySelector(".msg")?.textContent || ""));
-ok((await page.textContent(".msg")).includes("32 mục"), "nap 32 muc: " + await page.textContent(".msg"));
+ok((await page.textContent(".msg")).includes("35 mục"), "nap 35 muc: " + await page.textContent(".msg"));
 await page.click("#seed"); await page.waitForFunction(() => /Đã thêm 0/.test(document.querySelector(".msg")?.textContent || ""));
+// Đơn giá lương mặc định: lớp demo là một mức chung (mặc định 0), sửa một chỗ
+ok((await page.locator("[data-rate=rate_demo]").inputValue()) === "0" && (await page.locator("[data-rate=rate_100]").inputValue()) === "400", "the don gia: demo mac dinh 0, 100 phut 400");
+await page.fill("[data-rate=rate_demo]", "30"); await page.click("#saveRates"); await page.waitForFunction(() => /Đã lưu đơn giá/.test(document.querySelector(".msg")?.textContent || ""));
+ok((await getFirestore().doc("config/rate_demo").get()).data().value === 30, "luu phi lop demo vao config/rate_demo");
 ok(true, "nap lan 2 khong them gi");
 
 // 3. Them agency, giao vien, hoc vien
@@ -57,20 +65,43 @@ await add("Giáo viên", [[0, "T1"], [1, "Alden"], [3, "100"], [4, "200"]]);
 await page.click("nav button[data-nav=students]"); await page.waitForFunction(() => document.querySelector("[data-entity]")?.dataset.entity === "Học viên"); await page.click("#add");
 ok((await page.locator("dialog select option").allTextContents()).some((t) => t.includes("OEC Education")), "dropdown agency co du lieu");
 await page.locator("dialog input").nth(0).fill("ES112"); await page.locator("dialog input").nth(1).fill("Pham Thanh Thuy");
-await page.locator("dialog select").first().selectOption("OEC"); await page.locator("dialog input[type=checkbox]").first().check();
+await page.locator("dialog select").first().selectOption("OEC");
+ok((await page.locator("dialog select").nth(1).inputValue()) === "demo", "hoc vien moi mac dinh la Demo");
+await page.locator("dialog select").nth(2).selectOption("100");   // thời lượng 25/50/100
 ok((await page.locator(".checklist label").first().textContent()).includes("Alden"), "danh sach giao vien hien ten"); await page.locator(".checklist input[value=T1]").check();
 await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
 await page.waitForSelector("tr[data-id=ES112]");
 ok((await page.textContent("tr[data-id=ES112]")).includes("Alden"), "bang hoc vien hien ten giao vien, khong chi ma");
 const t = await getFirestore().doc("teachers/T1").get(), s = await getFirestore().doc("students/ES112").get();
 ok(t.data().name === "Alden" && t.data().rate50 === 200, "teachers/T1 dung");
-ok(s.data().fullName === "Pham Thanh Thuy" && s.data().agencyId === "OEC" && s.data().isNew === true && JSON.stringify(s.data().teacherIds) === '["T1"]', "students/ES112 dung: " + JSON.stringify(s.data()));
+ok(s.data().fullName === "Pham Thanh Thuy" && s.data().agencyId === "OEC" && s.data().stage === "demo" && s.data().minutes === 100 && JSON.stringify(s.data().teacherIds) === '["T1"]', "students/ES112 dung: " + JSON.stringify(s.data()));
 // trung ma
 await page.click("#add"); await page.locator("dialog input").nth(0).fill("ES112"); await page.locator("dialog input").nth(1).fill("X"); await page.click("dialog button[type=submit]");
 ok((await page.textContent("dialog .msg")).includes("đã tồn tại"), "chan trung ma"); await page.click("dialog button:has-text('Hủy')");
 // sua
 await page.click("tr[data-id=ES112] button:has-text('Sửa')"); await page.locator("dialog input").nth(1).fill("Pham Thanh Thuy B"); await page.click("dialog button[type=submit]");
 await page.waitForSelector("tr[data-id=ES112] td:has-text('Pham Thanh Thuy B')"); ok(true, "sua hoc vien");
+// Quy trình học viên mới: tạo lớp demo (0 RC, phí GV theo rate_demo) rồi chốt đăng ký -> Enrolled
+{ const row = await page.textContent("tr[data-id=ES112]");
+  ok(row.includes("Demo") && row.includes("100 phút") && (await page.locator("tr[data-id=ES112] [data-demo]").count()) === 1 && (await page.locator("tr[data-id=ES112] [data-enroll]").count()) === 1, "hoc vien demo co thoi luong va nut Tao lop demo / Chot dang ky");
+  ok((await page.locator("nav [data-badge=students]").textContent()) === "" || (await page.locator("nav [data-badge=students]").isHidden()), "hoc vien Demo chua tinh vao so Enrolled tren menu"); }
+await page.click("tr[data-id=ES112] [data-demo]"); await page.fill("#dmDate", "2026-12-01"); await page.fill("#dmTime", "19:00");
+ok((await page.locator("#dmMinutes").inputValue()) === "100", "thoi luong demo mac dinh theo hoc vien");
+await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+{ const d = (await getFirestore().doc("sessions/ES112_2026-12-01_1900_demo").get()).data();
+  ok(d && d.kind === "demo" && d.minutes === 100 && d.teacherId === "T1" && JSON.stringify(d.scs) === '["ES112"]' && d.agencyIds[0] === "OEC" && d.rcNo === null, "tao buoi demo: " + JSON.stringify(d)); }
+await page.click("tr[data-id=ES112] [data-demo]"); await page.fill("#dmDate", "2026-12-01"); await page.fill("#dmTime", "19:00"); await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /Đã có buổi demo/.test(document.querySelector("dialog .msg")?.textContent || ""));
+ok(true, "chan tao trung buoi demo"); await page.click("dialog button:has-text('Hủy')");
+await page.click("tr[data-id=ES112] [data-enroll]"); await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /Chọn khóa học/.test(document.querySelector("dialog .msg")?.textContent || ""));
+ok(true, "chot dang ky bat buoc chon khoa hoc");
+await page.selectOption("#enCourse", "IELTS_SP"); await page.fill("#enSessions", "40"); await page.fill("#enStart", "2026-11-01");
+await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+await page.waitForSelector("tr[data-id=ES112] .pill:has-text('Enrolled')");
+{ const st = (await getFirestore().doc("students/ES112").get()).data(), en = (await getFirestore().doc("enrollments/ES112_2026-11-01").get()).data();
+  ok(st.stage === "enrolled" && st.status === "Active" && st.minutes === 100 && en.courseId === "IELTS_SP" && en.sessions === 40 && en.minutes === 100 && en.agencyId === "OEC" && en.teacherId === "T1", "chot dang ky: hoc vien Enrolled + goi hoc: " + JSON.stringify([st, en]));
+  ok((await page.locator("tr[data-id=ES112] [data-demo]").count()) === 0 && (await page.locator("tr[data-id=ES112] [data-enroll]").count()) === 0, "hoc vien Enrolled het nut demo");
+  await page.selectOption("[data-filter=stage]", "demo"); ok((await page.locator("tr[data-id=ES112]").count()) === 0, "loc giai doan Demo khong con hoc vien da chot"); await page.selectOption("[data-filter=stage]", ""); }
+await getFirestore().doc("sessions/ES112_2026-12-01_1900_demo").delete();   // buổi demo chỉ để thử, các phần sau cần ES112 chỉ có buổi chính khóa
 
 // 4. Tao tai khoan qua Worker (gia lap)
 await page.click("nav button[data-nav=teachers]");
@@ -241,10 +272,10 @@ await page.click("nav button[data-nav=system]"); ok((await page.locator("img").c
 // 10. Tao buoi hoc tu luoi lich (admin) va giao vien diem danh + nhap bao cao
 await fdb.doc("schedule/T2").set({ teacherId: "T2", cells: { "0_0800": { t: "Pham Thanh Thuy B" }, "0_0830": { t: "Pham Thanh Thuy B" }, "2_1000": { t: "Khong Co Ten Nay" } } });
 await page.click("nav button[data-nav=schedule]"); await page.waitForSelector("#genBtn"); await page.click("#genBtn"); await page.waitForSelector("#genPreview");
-await page.fill("#genFrom", "2026-11-23"); await page.fill("#genTo", "2026-11-29"); await page.click("#genPreview"); await page.waitForSelector("#genGo");
+await page.fill("#genFrom", MON); await page.fill("#genTo", SUN); await page.click("#genPreview"); await page.waitForSelector("#genGo");
 ok((await page.textContent("dialog")).includes("Sẽ tạo 1 buổi học") && (await page.textContent("dialog")).includes("Khong Co Ten Nay"), "xem truoc: 1 buoi + ten chua khop: " + (await page.textContent("dialog")).slice(0, 300));
 await page.click("#genGo"); await page.waitForFunction(() => /Xong\./.test(document.querySelector("dialog .msg")?.textContent || ""));
-const gen = (await fdb.doc("sessions/ES112_2026-11-23").get()).data();
+const gen = (await fdb.doc(`sessions/ES112_${MON}`).get()).data();
 ok(gen.time === "08:00" && gen.minutes === 50 && gen.teacherId === "T2" && JSON.stringify(gen.scs) === '["ES112"]' && gen.source === "schedule", "tao buoi tu luoi: " + JSON.stringify(gen));
 await page.click("#genPreview"); await page.waitForSelector("#genGo", { state: "attached" }).catch(() => {});
 ok((await page.textContent("dialog")).includes("bỏ qua 1 buổi đã có"), "chay lai khong tao trung");
@@ -258,7 +289,7 @@ await page.waitForSelector("tr[data-id=M1]"); ok((await fdb.doc("materials/M1").
 await fdb.doc("materials/M2").set({ title: "Chi giao vien", url: "https://example.com/t", forStudents: false });
 await fdb.doc("notices/N1").set({ title: "Chao tat ca", content: "x", target: "all", active: true, createdAt: 1 }); await fdb.doc("notices/N2").set({ title: "Cho giao vien", content: "x", target: "teacher", active: true, createdAt: 2 });
 await fdb.doc("notices/N3").set({ title: "Chi hoc vien", content: "x", target: "student", active: true, createdAt: 3 }); await fdb.doc("notices/N4").set({ title: "Da an", content: "x", target: "all", active: false, createdAt: 4 });
-await fdb.doc("sessions/ES112_2026-11-23").update({ rcNo: 1, rcSeq: 7 });   // sai y de buoc cap nhat RC cua admin sua lai
+await fdb.doc(`sessions/ES112_${MON}`).update({ rcNo: 1, rcSeq: 7 });   // sai y de buoc cap nhat RC cua admin sua lai
 // giao vien dang nhap trong trinh duyet rieng
 const tUser = await getAuth().createUser({ email: "t2@lms.edusphere.vn", password: "gv-mat-khau-1", displayName: "Miles" });
 await getAuth().setCustomUserClaims(tUser.uid, { role: "teacher", teacherId: "T2" });
@@ -267,8 +298,8 @@ const ymNow = new Date().toISOString().slice(0, 7); await fdb.doc(`allowances/T2
 const ctx2 = await browser.newContext(); const tp = await ctx2.newPage(); const terrors = []; tp.on("pageerror", (e) => terrors.push(e.message));
 await routeFirebase(ctx2);
 await tp.goto("http://localhost:5173/index.html"); await tp.fill("#username", "t2"); await tp.fill("#password", "gv-mat-khau-1"); await tp.click("#loginForm button");
-await tp.waitForURL("**/app.html**"); await tp.goto("http://localhost:5173/app.html?week=2026-11-23"); await tp.waitForSelector(".srow", { timeout: 8000 }).catch(async () => { console.log("TEACHER FAIL:", await tp.textContent("main"), terrors.join(" | ")); process.exit(2); });
-ok((await tp.textContent("#weekLabel")).startsWith("23/11") && (await tp.textContent(".srow")).includes("Pham Thanh Thuy B") && (await tp.textContent(".srow")).includes("08:00-08:50"), "giao vien thay buoi cua minh: " + await tp.textContent("main"));
+await tp.waitForURL("**/app.html**"); await tp.goto(`http://localhost:5173/app.html?week=${MON}`); await tp.waitForSelector(".srow", { timeout: 8000 }).catch(async () => { console.log("TEACHER FAIL:", await tp.textContent("main"), terrors.join(" | ")); process.exit(2); });
+ok((await tp.textContent("#weekLabel")).includes(`${MON.slice(8)}/${MON.slice(5, 7)}`) && (await tp.textContent(".srow")).includes("Pham Thanh Thuy B") && (await tp.textContent(".srow")).includes("08:00-08:50"), "giao vien thay buoi cua minh: " + await tp.textContent("main"));
 ok((await tp.locator(".srow").count()) === 1, "chi thay buoi cua minh trong tuan");
 await shot(tp, "teacher-report"); await tp.click("[data-tab=dashboard]"); await tp.waitForSelector("#studentCards"); await shot(tp, "teacher-dashboard");
 ok((await tp.locator("#tStats .kpi-card").count()) === 4 && (await tp.textContent("#studentCards")).includes("Pham Thanh Thuy B") && (await tp.locator("#studentCards .stu-card").count()) >= 1, "giao vien thay tong quan va the hoc vien");
@@ -293,10 +324,10 @@ await tp.selectOption("#tStatus", "done"); ok((await tp.locator(".srow").count()
 // mo ho so lop tu lich day, kiem tra thong tin, roi bao cao trong ho so
 await tp.click("[data-tab=schedule]"); await tp.waitForSelector("#gridView td.cell.clickable"); await tp.click("#gridView td.cell.clickable >> nth=0"); await tp.waitForSelector("#dossierInline");
 ok((await tp.textContent("#dossierInline")).includes("Pham Thanh Thuy B") && (await tp.locator("#dossierInline [data-dtab=general]").count()) === 1, "bam ten tren lich mo ho so lop (General)"); await shot(tp, "teacher-dossier"); await tp.click("#dossierClose");
-await tp.click("[data-tab=report]"); await tp.click(".srow button:has-text('Báo cáo chi tiết')"); await tp.waitForSelector("#dossierInline article.session[data-id=ES112_2026-11-23]");
-await tp.selectOption("#dossierInline article.session[data-id=ES112_2026-11-23] select", "Present"); await tp.fill("#dossierInline article.session[data-id=ES112_2026-11-23] textarea[data-f=topic]", "OXFORD 1"); await tp.fill("#dossierInline article.session[data-id=ES112_2026-11-23] textarea[data-f=lesson]", "<i>Unit 1</i>"); await tp.fill("#dossierInline article.session[data-id=ES112_2026-11-23] textarea[data-f=feedback]", "Tot");
-await tp.click("#dossierInline article.session[data-id=ES112_2026-11-23] button.p"); await tp.waitForSelector("#dossierInline article.session[data-id=ES112_2026-11-23].done");
-const rep = (await fdb.doc("sessions/ES112_2026-11-23").get()).data();
+await tp.click("[data-tab=report]"); await tp.click(".srow button:has-text('Báo cáo chi tiết')"); await tp.waitForSelector(`#dossierInline article.session[data-id=ES112_${MON}]`);
+await tp.selectOption(`#dossierInline article.session[data-id=ES112_${MON}] select`, "Present"); await tp.fill(`#dossierInline article.session[data-id=ES112_${MON}] textarea[data-f=topic]`, "OXFORD 1"); await tp.fill(`#dossierInline article.session[data-id=ES112_${MON}] textarea[data-f=lesson]`, "<i>Unit 1</i>"); await tp.fill(`#dossierInline article.session[data-id=ES112_${MON}] textarea[data-f=feedback]`, "Tot");
+await tp.click(`#dossierInline article.session[data-id=ES112_${MON}] button.p`); await tp.waitForSelector(`#dossierInline article.session[data-id=ES112_${MON}].done`);
+const rep = (await fdb.doc(`sessions/ES112_${MON}`).get()).data();
 ok(rep.attendance.ES112 === "Present" && rep.topic === "OXFORD 1" && rep.lesson === "<i>Unit 1</i>" && rep.feedback === "Tot" && rep.reportedAt > 0 && rep.teacherId === "T2", "giao vien diem danh va luu bao cao");
 ok((await tp.locator("#dossierInline i").count()) === 0, "khong chen HTML trong ho so lop");
 // EVALUATION cuoi RC: khoa cua hoc vien la IELTS_SP, 4 tieu chi toi da 9, Band = trung binh lam tron 0.5
@@ -328,7 +359,7 @@ await tp.click("#dossierInline [data-evsave=Draft]"); await tp.waitForSelector("
 ok((await fdb.doc("evaluations/ES112_2").get()).data().kind === "Exam 2" && (await fdb.doc("evaluations/ES112_2").get()).data().total === 6, "giao vien nhap danh gia Exam 2 ngay o tab General");
 await tp.click("#dossierClose"); await tp.click("[data-tab=report]"); await tp.waitForSelector("#weekCount"); ok((await tp.textContent("#weekCount")).includes("đã báo cáo 1"), "dem da bao cao");
 await tp.fill(".srow [data-f=feedback]", "Nhan xet nhanh"); await tp.click(".srow [data-quicksave]");
-{ let f = null; for (let k = 0; k < 20 && f !== "Nhan xet nhanh"; k++) { f = (await fdb.doc("sessions/ES112_2026-11-23").get()).data().feedback; if (f !== "Nhan xet nhanh") await new Promise((r) => setTimeout(r, 200)); } ok(f === "Nhan xet nhanh" && (await fdb.doc("sessions/ES112_2026-11-23").get()).data().topic === "OXFORD 1", "bao cao tuan: luu nhanh nhan xet ngay tren the buoi hoc"); }
+{ let f = null; for (let k = 0; k < 20 && f !== "Nhan xet nhanh"; k++) { f = (await fdb.doc(`sessions/ES112_${MON}`).get()).data().feedback; if (f !== "Nhan xet nhanh") await new Promise((r) => setTimeout(r, 200)); } ok(f === "Nhan xet nhanh" && (await fdb.doc(`sessions/ES112_${MON}`).get()).data().topic === "OXFORD 1", "bao cao tuan: luu nhanh nhan xet ngay tren the buoi hoc"); }
 await tp.goto("http://localhost:5173/app.html?week=2026-09-07"); await tp.waitForSelector(".empty");
 ok(terrors.length === 0, "trang giao vien khong loi JS: " + terrors.join(" | "));
 await ctx2.close();
@@ -430,7 +461,7 @@ await page.click("#rosterDrawer [data-roster-sc=ES112] button"); await page.wait
 await page.click("nav button[data-nav=agencies]"); await page.waitForSelector("tr[data-id=KEEP] [data-drill]"); await page.click("tr[data-id=KEEP] [data-drill]"); await page.waitForSelector("#rosterDrawer [data-roster-sc]");
 ok((await page.locator("#rosterDrawer [data-roster-sc=ES112]").count()) === 1 && (await page.locator("#rosterDrawer [data-roster-sc]").count()) === (await fdb.collection("students").where("agencyId", "==", "KEEP").get()).size, "bam agency mo ngan keo liet ke hoc vien cua agency do");
 await page.click("#rosterClose");
-await page.click("nav button[data-nav=sessions]"); await page.waitForSelector("#seLoad"); await page.fill("#seFrom", "2026-11-23"); await page.fill("#seTo", "2026-11-29"); await page.click("#seLoad");
+await page.click("nav button[data-nav=sessions]"); await page.waitForSelector("#seLoad"); await page.fill("#seFrom", MON); await page.fill("#seTo", SUN); await page.click("#seLoad");
 
 await page.waitForSelector("tr[data-session]", { timeout: 8000 });
 ok((await page.locator("tr[data-session]").count()) >= 1, "tab Buoi hoc liet ke buoi trong tuan");
@@ -444,13 +475,13 @@ ok((await page.textContent("main")).includes("Tổng") && (await page.locator("#
 await page.click("nav button[data-nav=schedule]"); await page.waitForSelector("#rcBtn"); await page.click("#rcBtn"); await page.waitForSelector("#rcApply");
 ok((await page.textContent("dialog")).includes("Buổi hủy chưa học bù"), "hop thoai RC va hoc bu mo duoc");
 await page.click("#rcApply"); await page.waitForFunction(() => document.querySelector("dialog .msg")?.textContent.includes("Xong"), null, { timeout: 8000 });
-{ const r = (await fdb.doc("sessions/ES112_2026-11-23").get()).data(); ok(r.rcNo === 1 && r.rcSeq === 3, "cap nhat so RC ghi vao buoi hoc: " + r.rcNo + "/" + r.rcSeq); }
+{ const r = (await fdb.doc(`sessions/ES112_${MON}`).get()).data(); ok(r.rcNo === 1 && r.rcSeq === 3, "cap nhat so RC ghi vao buoi hoc: " + r.rcNo + "/" + r.rcSeq); }
 await page.click("dialog button.s:has-text('Đóng')");
 ok(errors.filter((e) => !/emulator|Failed to load resource/i.test(e)).length === 0, "khong co loi JS: " + errors.join(" | "));
 if (process.env.TOUR) {   // chup toan trang moi muc menu cua 4 vai tro (de so voi file mau)
   try { await page.click("dialog button.s:has-text('Đóng')", { timeout: 500 }); } catch {}
   const login = async (u, pw, url) => { const c = await browser.newContext(); await routeFirebase(c); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", u); await p.fill("#password", pw); await p.click("#loginForm button"); await p.waitForURL("**/app.html**"); if (url) await p.goto(url); await p.waitForSelector("nav [data-nav]"); await p.waitForTimeout(1500); return p; };
-  const roles = [["admin", page], ["teacher", await login("t2", "gv-mat-khau-1", "http://localhost:5173/app.html?week=2026-11-23")], ["student", await login("es112", "hv-mat-khau-1")], ["agency", await login("agtest", "ag-mat-khau-1")]];
+  const roles = [["admin", page], ["teacher", await login("t2", "gv-mat-khau-1", `http://localhost:5173/app.html?week=${MON}`)], ["student", await login("es112", "hv-mat-khau-1")], ["agency", await login("agtest", "ag-mat-khau-1")]];
   for (const [tag, pg] of roles) for (const w of [1280, 390]) {
     const H = w < 600 ? 800 : 1500;
     await pg.setViewportSize({ width: w, height: H });

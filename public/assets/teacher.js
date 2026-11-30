@@ -35,7 +35,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
   const nameOf = (sc) => students[sc]?.fullName || sc, today = iso(new Date());
   const allowanceOf = (ym) => allowances.find((a) => a.ym === ym)?.amount || 0;
   const byMonth = (ym) => { const { from, to } = monthRange(ym); return sessions.filter((x) => x.date >= from && x.date <= to); };
-  const sum = (ym) => computePayroll({ sessions: byMonth(ym), teachers: [me], config })[0] || { total: 0, present: 0, absent: 0, cancelled: 0, unreported: 0, lines: [] };
+  const sum = (ym) => computePayroll({ sessions: byMonth(ym), teachers: [me], config })[0] || { total: 0, present: 0, absent: 0, cancelled: 0, unreported: 0, demo: 0, lines: [] };
   const statPill = (s) => { return pill(...attendancePill(sessionStatus(s))); };
   let shell = null, prof = { scs: [], focus: null, back: "dashboard", tab: null };
   const openProfile = (scs, focus, back = shell.current || "dashboard") => { prof = { scs, focus, back }; shell.show("profile"); };
@@ -93,7 +93,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       h("div", { class: "card", style: "margin-bottom:24px" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, `Buổi dạy hôm nay (${dmy(today)})`), h("p", { class: "card-subtitle" }, "Bấm tên học viên để mở Hồ sơ lớp, hoặc chọn trạng thái điểm danh ngay trên dòng")), pill(`${todays.length} buổi`, "indigo", "mono")),
         todays.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Khung giờ", "Học viên", "Khóa học", "Chu kỳ RC", "Điểm danh", ""].map((t) => h("th", {}, t)))),
           h("tbody", {}, todays.map((x) => { const sc = x.scs[0], r = rcOf(x, sc) || (rc.latest[sc] ? rcOf(rc.latest[sc], sc) : null);
-            return h("tr", { "data-id": x.id }, h("td", { class: "mono", style: "font-weight:600" }, x.time ? `${x.time}-${endTime(x.time, x.minutes || 25)}` : "—"), h("td", {}, x.scs.map((s) => link(s)), x.makeupOf ? [" ", pill("Học bù", "amber")] : null),
+            return h("tr", { "data-id": x.id }, h("td", { class: "mono", style: "font-weight:600" }, x.time ? `${x.time}-${endTime(x.time, x.minutes || 25)}` : "—"), h("td", {}, x.scs.map((s) => link(s)), x.kind === "demo" ? [" ", pill("Demo", "amber")] : x.makeupOf ? [" ", pill("Học bù", "amber")] : null),
               h("td", {}, x.scs.map((s) => courseOf[s]?.courseId).filter(Boolean).join(", ")), h("td", {}, r ? pill(`RC${r.no} · ${r.seq}/10`, "indigo", "mono") : "—"), h("td", {}, attSelect(x)),
               h("td", { style: "text-align:right" }, h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openProfile(x.scs, x.id) }, x.reportedAt ? "Sửa báo cáo" : "Báo cáo")));
           })))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "Hôm nay không có buổi dạy nào."))),
@@ -130,9 +130,9 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       const inWeek = sessions.filter((x) => x.date >= days[0] && x.date <= days[6]);
       const times = [...new Set(inWeek.map((x) => x.time || "—"))].sort();
       const card = (x) => { const sc = x.scs[0], r = rcOf(x, sc);
-        return h("button", { type: "button", class: "slot-card" + (x.makeupOf ? " makeup" : ""), "data-slot": x.id, title: x.scs.map(nameOf).join(", "), onclick: () => openProfile(x.scs, x.id) },
+        return h("button", { type: "button", class: "slot-card" + (x.makeupOf || x.kind === "demo" ? " makeup" : ""), "data-slot": x.id, title: x.scs.map(nameOf).join(", "), onclick: () => openProfile(x.scs, x.id) },
           h("div", { class: "sc-name" }, x.scs.map(nameOf).join(", ")), h("div", { class: "sc-sub" }, [courseOf[sc]?.courseId, `${x.minutes || 25} phút`].filter(Boolean).join(" · ")),
-          h("div", { class: "sc-rc" }, x.makeupOf ? "Học bù" : r ? `RC #${r.no} · ${r.seq}/10` : attendancePill(sessionStatus(x))[0])); };
+          h("div", { class: "sc-rc" }, x.kind === "demo" ? "Demo" : x.makeupOf ? "Học bù" : r ? `RC #${r.no} · ${r.seq}/10` : attendancePill(sessionStatus(x))[0])); };
       body.replaceChildren(h("div", { class: "card" }, h("div", { class: "grid-caption" }, h("span", {}, h("b", { style: "color:var(--text-primary)" }, "Lưới lịch dạy · Chế độ chỉ xem · Đồng bộ từ Admin"), " — Bấm vào tên học viên để mở Hồ sơ lớp."), h("span", { class: "mono" }, "Read-only Grid")),
         inWeek.length ? h("div", { class: "week-grid-wrap" }, h("table", { class: "week-grid", id: "weekGrid" },
           h("thead", {}, h("tr", {}, h("th", { style: "width:92px" }, "Khung giờ"), days.map((d, i) => h("th", { class: d === today ? "today" : "" }, `${DSHORT[i]} `, h("span", { class: "mono" }, `(${dm(d)})`))))),
@@ -160,7 +160,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       const el2 = h("div", { class: "report-card srow" + (s.reportedAt ? " done" : ""), "data-id": s.id },
         h("div", { class: "report-card-head" }, h("span", { class: "date-chip" }, `${dmy(s.date)} · ${s.time ? `${s.time}-${endTime(s.time, s.minutes || 25)}` : "Chưa rõ giờ"}`),
           s.scs.map((sc) => h("button", { type: "button", class: "name-link", style: "font-size:14.5px", onclick: () => openProfile(s.scs, s.id) }, nameOf(sc))),
-          r ? pill(`RC #${r.no} · ${r.seq}/10`, r.seq >= 10 ? "emerald" : "blue", "mono") : null, s.makeupOf ? pill("Học bù (0 RC)", "amber") : null, s.locked ? h("span", { class: "tag" }, "Đã chốt lương") : null,
+          r ? pill(`RC #${r.no} · ${r.seq}/10`, r.seq >= 10 ? "emerald" : "blue", "mono") : null, s.kind === "demo" ? pill("Demo (0 RC)", "amber") : null, s.makeupOf ? pill("Học bù (0 RC)", "amber") : null, s.locked ? h("span", { class: "tag" }, "Đã chốt lương") : null,
           s.reportedAt ? pill("Đã báo cáo", "emerald") : pill("Chưa báo cáo", "amber"),
           h("div", { class: "att" }, h("span", {}, "Điểm danh:"), attSelect(s))),
         h("div", { class: "report-fields" }, inp("topic", "Progress (giáo trình / chủ đề)", "Ví dụ: OXFORD DISCOVERY 1"), inp("lesson", "Academic Performance (bài học)", "Nội dung bài học, từ vựng, ngữ pháp"), inp("feedback", "Class Participation (nhận xét)", "Nhận xét tiến bộ và lỗi cần sửa..."),
@@ -199,15 +199,15 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       const ym = mon.value || today.slice(0, 7), p = sum(ym), allow = allowanceOf(ym), r = ratesFor(config, me), locked = p.lines.length > 0 && p.lines.every((l) => l.locked); cur = { ym, p, allow };
       status.replaceChildren(pill(locked ? "Admin đã chốt lương" : "Tạm tính · Chờ admin chốt", locked ? "emerald" : "amber"));
       const kpi = (label, val, sub, badge, kind, extra = "") => h("div", { class: "kpi-card" }, h("div", { class: "kpi-label" }, h("span", {}, label), pill(badge, kind)), h("div", { class: "kpi-value mono", style: extra }, val), h("div", { class: "kpi-sub" }, sub));
-      out.replaceChildren(h("div", { class: "kpi-strip", id: "payStats" }, kpi("Tổng buổi tính lương", `${p.present + p.absent} buổi`, `${p.present} có mặt, ${p.absent} học viên vắng`, "Billable", "indigo"), kpi("Đơn giá / buổi", `${r.r25.toLocaleString("vi-VN")} / ${r.r50.toLocaleString("vi-VN")}`, `Buổi 25 phút / 50 phút (vắng ${r.a25} / ${r.a50})`, "1-on-1", "slate"),
+      out.replaceChildren(h("div", { class: "kpi-strip", id: "payStats" }, kpi("Tổng buổi tính lương", `${p.present + p.absent} buổi`, `${p.present} có mặt, ${p.absent} học viên vắng${p.demo ? `, ${p.demo} lớp demo` : ""}`, "Billable", "indigo"), kpi("Đơn giá / buổi", `${r.r25.toLocaleString("vi-VN")} / ${r.r50.toLocaleString("vi-VN")} / ${r.r100.toLocaleString("vi-VN")}`, `Buổi 25 / 50 / 100 phút (vắng ${r.a25} / ${r.a50} / ${r.a100}), lớp demo ${r.demo.toLocaleString("vi-VN")}`, "1-on-1", "slate"),
         kpi("Thưởng / phụ cấp", vnd(allow), "Do admin nhập theo tháng", "Phụ cấp", "emerald"), kpi("Tổng tạm tính", vnd(p.total + allow), "Chưa khấu trừ thuế (nếu có)", "VND", "amber", "color:var(--accent-primary)")),
         h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, `Bảng kê buổi dạy tháng ${ym.slice(5)}/${ym.slice(0, 4)}`), h("p", { class: "card-subtitle", id: "payHint" }, "Buổi chưa điểm danh sẽ được tính ngay sau khi bạn điểm danh. Số chính thức do admin chốt cuối kỳ (từ ngày 1 đến cuối tháng).")), h("span", { class: "mono", style: "font-weight:700;color:var(--accent-primary)" }, vnd(p.total + allow))),
           p.lines.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Ngày", "Giờ", "Học viên", "Khóa học", "Phút", "Trạng thái", "Lương"].map((t, i) => h("th", { style: i === 6 ? "text-align:right" : "" }, t)))),
             h("tbody", {}, p.lines.map((l) => h("tr", { "data-id": l.id }, h("td", {}, dmy(l.date)), h("td", {}, l.time), h("td", {}, l.scs.map(nameOf).join(", ")), h("td", {}, l.scs.map((sc) => courseOf[sc]?.courseId).filter(Boolean).join(", ")), h("td", {}, l.minutes),
-              h("td", {}, pill(...attendancePill(l.status)), l.locked ? [" ", h("span", { class: "tag" }, "Đã chốt")] : null), h("td", { style: "text-align:right" }, l.amount.toLocaleString("vi-VN"))))),
+              h("td", {}, l.demo ? [pill("Demo", "amber"), " "] : null, pill(...attendancePill(l.status)), l.locked ? [" ", h("span", { class: "tag" }, "Đã chốt")] : null), h("td", { style: "text-align:right" }, l.amount.toLocaleString("vi-VN"))))),
             h("tfoot", {}, allow ? h("tr", {}, h("td", { colspan: "6" }, "Phụ cấp"), h("td", { style: "text-align:right" }, allow.toLocaleString("vi-VN"))) : null, h("tr", {}, h("td", { colspan: "6" }, h("strong", {}, "Tổng")), h("td", { style: "text-align:right" }, h("strong", {}, (p.total + allow).toLocaleString("vi-VN"))))))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "Tháng này chưa có buổi học nào."))));
     }
-    const csv = () => downloadText(`luong-${cur.ym}.csv`, [["Ngày", "Giờ", "Học viên", "Phút", "Trạng thái", "Lương"].map(csvCell).join(",")].concat(cur.p.lines.map((l) => [l.date, l.time, l.scs.map(nameOf).join("+"), l.minutes, l.status || "Chưa điểm danh", l.amount].map(csvCell).join(",")), [["", "", "", "", "Phụ cấp", cur.allow], ["", "", "", "", "Tổng", cur.p.total + cur.allow]].map((r) => r.map(csvCell).join(","))).join("\n"));
+    const csv = () => downloadText(`luong-${cur.ym}.csv`, [["Ngày", "Giờ", "Học viên", "Phút", "Trạng thái", "Lương"].map(csvCell).join(",")].concat(cur.p.lines.map((l) => [l.date, l.time, l.scs.map(nameOf).join("+"), l.minutes, (l.demo ? "Demo · " : "") + (l.status || "Chưa điểm danh"), l.amount].map(csvCell).join(",")), [["", "", "", "", "Phụ cấp", cur.allow], ["", "", "", "", "Tổng", cur.p.total + cur.allow]].map((r) => r.map(csvCell).join(","))).join("\n"));
     el.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, mon, status), h("button", { class: "btn btn-secondary", id: "payCsv", type: "button", onclick: csv }, "Xuất bảng kê CSV")), out); paint();
   }
 

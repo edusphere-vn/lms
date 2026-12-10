@@ -1,10 +1,10 @@
 // Trạng thái gói học (enrollments.status). Thuần hàm, kiểm thử bằng node.
 // Dữ liệu cũ (file SL-Going, bản trước) dùng Processing/Active/Done nên mọi chỗ đọc đều đi qua pkgStatus() để quy về 4 trạng thái chuẩn.
 export const PACKAGE_STATUSES = [
-  ["OnGoing", "Đang diễn ra (On Going)", "emerald"],
-  ["Hold", "Tạm dừng (Hold)", "amber"],
-  ["End", "Dừng (End)", "slate"],
-  ["Cancelled", "Hủy (Cancelled)", "rose"],
+  ["OnGoing", "On going", "emerald"],
+  ["Hold", "On hold", "amber"],
+  ["End", "Ended", "slate"],
+  ["Cancelled", "Cancelled", "rose"],
 ];
 const ALIAS = { ongoing: "OnGoing", "on going": "OnGoing", processing: "OnGoing", active: "OnGoing", "": "OnGoing",
   end: "End", ended: "End", done: "End", finished: "End", stop: "End", stopped: "End",

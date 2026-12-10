@@ -11,7 +11,11 @@ export const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStar
 export const todayIso = () => iso(new Date());
 // Thứ Hai (0 giờ) của tuần chứa ngày d.
 export const mondayOf = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
-export const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString("vi-VN")} đ`;
+export const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString("en-US")} ₫`;
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// "Mon" for "2026-12-14"; "Dec 14" for "2026-12-14"
+export const dayName = (s) => (s ? DAY[new Date(s + "T00:00:00").getDay()] : "");
+export const shortDate = (s) => (s ? `${MON[Number(s.slice(5, 7)) - 1]} ${Number(s.slice(8, 10))}` : "");
 export const norm = (x) => String(x ?? "").toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[̀-ͯ]/g, "");
 export const initials = (name) => { const p = String(name || "?").trim().split(/\s+/); return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase() || "?"; };
 export const endTime = (t, min) => { const m = Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + min; return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };

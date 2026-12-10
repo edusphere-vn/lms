@@ -10,8 +10,10 @@ import { CEFR_CRITERION_RANGES, EVAL_STATUS, evalSpec, computeResult, validateSc
 
 import { h, dmy, dm, endTime, byTime, todayIso, safeUrl } from "./dom.js";
 import { evaluationView } from "./eval-view.js";
-export const STATUSES = [["", "Chưa điểm danh"], ["Present", "Có mặt (Present)"], ["Absent", "Vắng (Absent)"], ["Cancelled", "Hủy, sẽ học bù (Cancelled)"]];
-export const STATUS_LABEL = { Present: ["Có mặt", "ok"], Absent: ["Vắng", "warn"], Cancelled: ["Hủy", "bad"], "": ["Chưa điểm danh", "info"] };
+import { renderProgress } from "./perf-chart.js";
+import { missingParts } from "./report-rules.js";
+export const STATUSES = [["", "Not marked"], ["Present", "Present"], ["Absent", "Absent"], ["Cancelled", "Cancelled (make-up later)"]];
+export const STATUS_LABEL = { Present: ["Present", "ok"], Absent: ["Absent", "warn"], Cancelled: ["Cancelled", "bad"], "": ["Not marked", "info"] };
 export const rcOf = (s, sc) => s.rc?.[sc] || (s.scs?.[0] === sc && s.rcNo ? { no: s.rcNo, seq: s.rcSeq } : null);
 
 // Nhờ Worker tính lại số RC sau khi lưu (giáo viên không đọc được buổi của giáo viên khác). Lỗi thì bỏ qua.
@@ -35,7 +37,7 @@ export function mountDossier(ctx, scs, container, opts = {}) {
   run(root, ctx, scs, { head: false, ...opts });
 }
 
-function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", only = null }) {
+function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", only = null }) {
   const { db, user, role, students, sessions, courseOf, evaluations } = ctx;
   const canEditSessions = role === "teacher" || role === "admin", canEval = canEditSessions, canApprove = role === "admin";
   const tname = (id) => ctx.teachers?.[id] || "";
@@ -54,43 +56,48 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
   function sessionView(s) {
     const r = rcOf(s, sc), st = STATUS_LABEL[s.attendance?.[sc] || ""];
     return h("article", { class: "session ro", "data-id": s.id },
-      h("header", {}, h("strong", {}, `${dmy(s.date)}${s.time ? " · " + s.time + "-" + endTime(s.time, s.minutes || 25) : ""}`), h("span", { class: "note" }, `${s.minutes || 25} phút`),
-        r ? h("span", { class: "tag rc" }, `RC${r.no} · buổi ${r.seq}`) : null, tname(s.teacherId) ? h("span", { class: "note" }, tname(s.teacherId)) : null, h("span", { class: "badge " + st[1], style: "margin-left:auto" }, st[0])),
+      h("header", {}, h("strong", {}, `${dmy(s.date)}${s.time ? " · " + s.time + "-" + endTime(s.time, s.minutes || 25) : ""}`), h("span", { class: "note" }, `${s.minutes || 25} min`),
+        r ? h("span", { class: "tag rc" }, `RC${r.no} · class ${r.seq}`) : null, tname(s.teacherId) ? h("span", { class: "note" }, tname(s.teacherId)) : null, h("span", { class: "badge " + st[1], style: "margin-left:auto" }, st[0])),
       s.topic ? h("div", { class: "fv" }, h("span", { class: "k" }, "Progress"), h("p", {}, s.topic)) : null,
-      s.lesson ? h("div", { class: "fv" }, h("span", { class: "k" }, "Academic Performance"), h("p", {}, s.lesson)) : null,
-      s.feedback ? h("div", { class: "fv" }, h("span", { class: "k" }, "Class Participation"), h("p", {}, s.feedback)) : null);
+      s.lesson ? h("div", { class: "fv" }, h("span", { class: "k" }, "What we studied"), h("p", {}, s.lesson)) : null,
+      s.feedback ? h("div", { class: "fv" }, h("span", { class: "k" }, "How the student did"), h("p", {}, s.feedback)) : null);
   }
   function sessionForm(s) {
-    const locked = !!s.locked, msg = h("span", { class: "note" }, s.reportedAt ? `Đã lưu ${new Date(s.reportedAt).toLocaleString("vi-VN")}` : ""), r = rcOf(s, sc);
+    const locked = !!s.locked, msg = h("span", { class: "note" }, s.reportedAt ? `Saved ${new Date(s.reportedAt).toLocaleString("en-GB")}` : ""), r = rcOf(s, sc);
     const sel = h("select", { "data-sc": sc, disabled: locked }, STATUSES.map(([v, l]) => h("option", { value: v, selected: v === (s.attendance?.[sc] || "") }, l)));
     const field = (label, key, ph) => h("div", { class: "fld" }, h("label", {}, label), h("textarea", { "data-f": key, rows: "3", placeholder: ph, disabled: locked }, s[key] || ""));
     const el = h("article", { class: "session" + (s.reportedAt ? " done" : ""), "data-id": s.id },
-      h("header", {}, h("strong", {}, `${dmy(s.date)}${s.time ? " · " + s.time + "-" + endTime(s.time, s.minutes || 25) : ""}`), h("span", { class: "note" }, `${s.minutes || 25} phút`),
-        r ? h("span", { class: "tag rc" }, `RC${r.no} · buổi ${r.seq}`) : null, s.kind === "demo" ? h("span", { class: "tag" }, "Demo") : null, s.makeupOf ? h("span", { class: "tag" }, "Học bù") : null, locked ? h("span", { class: "tag" }, "Đã chốt lương") : null,
+      h("header", {}, h("strong", {}, `${dmy(s.date)}${s.time ? " · " + s.time + "-" + endTime(s.time, s.minutes || 25) : ""}`), h("span", { class: "note" }, `${s.minutes || 25} min`),
+        r ? h("span", { class: "tag rc" }, `RC${r.no} · class ${r.seq}`) : null, s.kind === "demo" ? h("span", { class: "tag" }, "Demo") : null, s.makeupOf ? h("span", { class: "tag" }, "Make-up") : null, locked ? h("span", { class: "tag" }, "Payroll closed") : null,
         role === "admin" && tname(s.teacherId) ? h("span", { class: "note" }, tname(s.teacherId)) : null, h("span", { style: "margin-left:auto" }, sel)),
-      field("Progress (giáo trình / chủ đề)", "topic", "Ví dụ: OXFORD DISCOVERY 1"), field("Academic Performance (bài học, từ vựng, ngữ pháp)", "lesson", "Nội dung buổi học"), field("Class Participation (nhận xét)", "feedback", "Nhận xét về học viên"),
+      field("Progress (book / topic)", "topic", "e.g. Oxford Discovery 1"), field("What we studied", "lesson", "Lesson, new words, grammar"), field("How the student did", "feedback", "What went well, what to practise next"),
       h("div", { class: "row" }, msg, h("button", { class: "p", disabled: locked, onclick: async (e) => {
-        e.target.disabled = true; msg.className = "note"; msg.textContent = "Đang lưu..."; const before = sig();
+        e.target.disabled = true; msg.className = "note"; msg.textContent = "Saving..."; const before = sig();
         const data = { attendance: { ...(s.attendance || {}), [sc]: sel.value }, reportedAt: Date.now() };
         for (const f of ["topic", "lesson", "feedback"]) data[f] = el.querySelector(`[data-f=${f}]`).value.trim();
         try {
           await updateDoc(doc(db, "sessions", s.id), data); Object.assign(s, data);
-          msg.textContent = `Đã lưu ${new Date(data.reportedAt).toLocaleString("vi-VN")}`; el.classList.add("done");
+          msg.textContent = `Saved ${new Date(data.reportedAt).toLocaleString("en-GB")}`; el.classList.add("done");
           ctx.onChange?.(s);
           if (sig() !== before) { tab = null; rerender(s.id); }   // buổi vừa chuyển tab: vẽ lại ngay
           const after = sig(), refreshed = await refreshRc(user, s);
           // Worker tính lại RC xong mới vẽ lại nếu số RC đổi, trừ khi người dùng đã gõ dở form đánh giá (tránh mất chữ)
           if (refreshed && sig() !== after && !root.querySelector("[data-eval-form].dirty")) { tab = null; rerender(s.id); ctx.onChange?.(s); }
-        } catch (err) { msg.className = "msg err"; msg.textContent = "Không lưu được: " + (err.code || err.message); }
-        e.target.disabled = false; } }, "Lưu")));
+        } catch (err) { msg.className = "msg err"; msg.textContent = "Not saved: " + (err.code || err.message); }
+        e.target.disabled = false; } }, "Save")));
     return el;
   }
-  const sessionCard = (s) => (canEditSessions ? sessionForm(s) : sessionView(s));
+  const sessionCard = (s) => {
+    if (role === "admin") return sessionForm(s);
+    const v = sessionView(s);
+    if (role === "teacher" && ctx.openReport) v.querySelector("header").append(h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-open-report": s.id, onclick: () => ctx.openReport(s.id) }, missingParts(s).length ? "Write report" : "Edit in Class reports"));
+    return v;
+  };
 
   // ---------- EVALUATION cuối mỗi RC ----------
   function rubricHint(sp) {
-    if (sp.ielts) return h("details", { class: "rubric" }, h("summary", {}, "Bảng quy đổi Band sang CEFR"), h("div", { class: "wrap" }, h("table", {}, h("tbody", {}, [["CEFR", ...Object.values(RUBRICS).filter((r) => r.scale === "IELTS_BAND").map((r) => r.level)], ["Band", ...Object.values(RUBRICS).filter((r) => r.scale === "IELTS_BAND").map((r) => r.ielts)]].map((row) => h("tr", {}, row.map((c) => h("td", {}, c))))))));
-    return h("details", { class: "rubric" }, h("summary", {}, "Bảng quy đổi điểm từng tiêu chí (/20) sang CEFR"), h("div", { class: "wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["CEFR", "Điểm mỗi tiêu chí", "Tổng /100"].map((t) => h("th", {}, t)))),
+    if (sp.ielts) return h("details", { class: "rubric" }, h("summary", {}, "Band to CEFR table"), h("div", { class: "wrap" }, h("table", {}, h("tbody", {}, [["CEFR", ...Object.values(RUBRICS).filter((r) => r.scale === "IELTS_BAND").map((r) => r.level)], ["Band", ...Object.values(RUBRICS).filter((r) => r.scale === "IELTS_BAND").map((r) => r.ielts)]].map((row) => h("tr", {}, row.map((c) => h("td", {}, c))))))));
+    return h("details", { class: "rubric" }, h("summary", {}, "Skill score (/20) to CEFR table"), h("div", { class: "wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["CEFR", "Each skill", "Total /100"].map((t) => h("th", {}, t)))),
       h("tbody", {}, CEFR_CRITERION_RANGES.map(([lv, a, b]) => h("tr", {}, h("td", {}, lv), h("td", {}, `${a} – ${b}`), h("td", {}, `${RUBRICS["CEFR100_" + lv].min} – ${RUBRICS["CEFR100_" + lv].max}`)))))));
   }
   function evalReadonly(ev, no) { return evaluationView(ev, no, spec(), canEval ? badge(ev.status) : null); }
@@ -106,11 +113,11 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
       const r = computeResult(sp, read());
       if (band && !bandTouched && r.total != null) band.value = r.total;
       const tot = band ? (band.value === "" ? null : Number(band.value)) : r.total;
-      result.replaceChildren(h("span", {}, sp.ielts ? "Band Score: " : "Tổng: "), h("strong", {}, tot == null ? "—" : sp.ielts ? tot : `${tot}/${sp.totalMax}`), h("span", {}, " · Level: "), h("strong", {}, tot == null ? "—" : levelOf(sp.scale, tot) || "—"));
+      result.replaceChildren(h("span", {}, sp.ielts ? "Band Score: " : "Total: "), h("strong", {}, tot == null ? "—" : sp.ielts ? tot : `${tot}/${sp.totalMax}`), h("span", {}, " · Level: "), h("strong", {}, tot == null ? "—" : levelOf(sp.scale, tot) || "—"));
     };
-    const cmt = (k, label) => h("div", { class: "fld" }, h("label", {}, label || k), h("textarea", { "data-comment": k, rows: "3", placeholder: k === "General Review" ? "Nhận xét tổng quát và hướng dẫn luyện tập tiếp theo" : `Nhận xét về ${k}` }, ev?.comments?.[k] || ""));
+    const cmt = (k, label) => h("div", { class: "fld" }, h("label", {}, label || k), h("textarea", { "data-comment": k, rows: "3", placeholder: k === "General Review" ? "Overall comment and what to practise next" : `Comment on ${k}` }, ev?.comments?.[k] || ""));
     const form = h("section", { class: "evaluation edit", "data-eval-form": no },
-      h("div", { class: "evhead" }, h("h4", {}, `EVALUATION · ${kindOf(no)}`), ev ? badge(ev.status) : h("span", { class: "badge info" }, "Chưa nhập")),
+      h("div", { class: "evhead" }, h("h4", {}, `EVALUATION · ${kindOf(no)}`), ev ? badge(ev.status) : h("span", { class: "badge info" }, "Not entered")),
       h("div", { class: "evgrid" }, h("div", { class: "fld" }, h("label", {}, "Date"), date),
         cols.map((k) => h("div", { class: "fld" }, h("label", {}, `${k} (${sp.max})`), inp(k))),
         band ? h("div", { class: "fld" }, h("label", {}, "Band Score"), band) : null),
@@ -123,25 +130,25 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
     queueMicrotask(update);
     function buttons() {
       const go = (status, label, cls = "s") => h("button", { type: "button", class: cls, "data-evsave": status, onclick: (e) => save(status, e.target) }, label);
-      if (canApprove) return [go(ev?.status === "Approved" ? "Approved" : "Draft", ev?.status === "Approved" ? "Lưu thay đổi" : "Lưu nháp"), ev?.status === "Approved" ? go("Submitted", "Thu hồi duyệt") : go("Approved", "Duyệt và công bố cho học viên", "p")];
-      return [go("Draft", "Lưu nháp"), go("Submitted", "Gửi duyệt", "p")];
+      if (canApprove) return [go(ev?.status === "Approved" ? "Approved" : "Draft", ev?.status === "Approved" ? "Save changes" : "Save draft"), ev?.status === "Approved" ? go("Submitted", "Take back approval") : go("Approved", "Approve & publish", "p")];
+      return [go("Draft", "Save draft"), go("Submitted", "Send for approval", "p")];
     }
     async function save(status, btn) {
       const scores = read(), errs = validateScores(sp, scores);
       msg.className = "msg err";
-      if (!date.value) { msg.textContent = "Chọn ngày đánh giá."; return; }
+      if (!date.value) { msg.textContent = "Choose the test date."; return; }
       if (errs.length) { msg.textContent = errs[0]; return; }
-      if (status !== "Draft" && (sp.criteria.length ? sp.criteria.some((k) => scores[k] === "") : !band?.value)) { msg.textContent = "Nhập đủ điểm các tiêu chí trước khi gửi duyệt hoặc duyệt."; return; }
+      if (status !== "Draft" && (sp.criteria.length ? sp.criteria.some((k) => scores[k] === "") : !band?.value)) { msg.textContent = "Enter every skill score first."; return; }
       const comments = {}; for (const t of form.querySelectorAll("[data-comment]")) comments[t.dataset.comment] = t.value;
       const lastT = [...mine()].sort(byTime).reverse().find((s) => s.teacherId)?.teacherId;
       const data = makeEvaluation({ sc, no, spec: sp, date: date.value, scores, band: band?.value, comments, teacherId: ev?.teacherId || (role === "teacher" ? ctx.teacherId : lastT) || "", agencyId: st.agencyId || courseOf[sc]?.agencyId || ev?.agencyId || "", status });
-      for (const b of form.querySelectorAll("button")) b.disabled = true; msg.className = "msg"; msg.textContent = "Đang lưu...";
+      for (const b of form.querySelectorAll("button")) b.disabled = true; msg.className = "msg"; msg.textContent = "Saving...";
       try {
         await setDoc(doc(db, "evaluations", evalId(sc, no)), data);
         const i = evaluations.findIndex((e) => e.sc === sc && e.rcNo === no), rec = { id: evalId(sc, no), ...data };
         if (i >= 0) evaluations[i] = rec; else evaluations.push(rec);
-        ctx.onChange?.(); editNo = null; render(); flash(`Đã lưu đánh giá (${EVAL_STATUS[status][0]})`);
-      } catch (err) { msg.className = "msg err"; msg.textContent = "Không lưu được: " + (err.code || err.message); for (const b of form.querySelectorAll("button")) b.disabled = false; }
+        ctx.onChange?.(); editNo = null; render(); flash(`Test scores saved (${EVAL_STATUS[status][0]})`);
+      } catch (err) { msg.className = "msg err"; msg.textContent = "Not saved: " + (err.code || err.message); for (const b of form.querySelectorAll("button")) b.disabled = false; }
     }
     return form;
   }
@@ -150,7 +157,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
     const ev = evOf(no);
     if (canEval && (!ev || canApprove || ev.status !== "Approved")) return evalForm(no);
     if (ev) return evalReadonly(ev, no);
-    return h("p", { class: "note", "data-eval-empty": no }, "Đánh giá cuối RC sẽ hiện ở đây sau khi giáo viên hoàn thành và được duyệt.");
+    return h("p", { class: "note", "data-eval-empty": no }, "Test scores appear here after the teacher enters them and the centre approves them.");
   }
 
   // ---------- General ----------
@@ -159,7 +166,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
     return h("div", { class: "wrap" }, h("table", { class: "evtable", id: "levelTable" }, h("thead", {}, h("tr", {}, ["Date", ...sp.criteria, sp.ielts ? "Band Score" : "Total", "Level", "Remark", canEval ? "" : null].filter((t) => t !== null).map((t) => h("th", {}, t)))),
       h("tbody", {}, nos.map((no) => { const ev = evOf(no), tot = ev ? totalOf(ev, sp) : null;
         return h("tr", { "data-remark": kindOf(no) }, h("td", {}, ev ? dmy(ev.date) : ""), sp.criteria.map((k) => h("td", {}, ev?.scores?.[k] ?? "")), h("td", {}, tot ?? ""), h("td", {}, ev ? ev.level || levelOf(sp.scale, tot) : h("span", { class: "note" }, "—")), h("td", {}, kindOf(no), ev && canEval ? [" ", badge(ev.status)] : null),
-          canEval ? h("td", {}, h("button", { type: "button", class: "s", "data-evedit": no, disabled: ev?.status === "Approved" && !canApprove, onclick: () => { if (no > 0 && rcNos().includes(no)) { tab = "rc" + no; } else { editNo = no; } render(); } }, ev ? "Sửa" : "Nhập")) : null); }))));
+          canEval ? h("td", {}, h("button", { type: "button", class: "s", "data-evedit": no, disabled: ev?.status === "Approved" && !canApprove, onclick: () => { if (no > 0 && rcNos().includes(no)) { tab = "rc" + no; } else { editNo = no; } render(); } }, ev ? "Edit" : "Enter")) : null); }))));
   }
   function comparison() {
     const rows = Object.values(RUBRICS).filter((r) => r.scale === "CEFR100");
@@ -168,8 +175,8 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
   function attendanceGrid() {
     const all = counted(), groups = new Map();
     for (const s of all) { const r = rcOf(s, sc); const no = r?.no || 0; if (!groups.has(no)) groups.set(no, []); groups.get(no).push({ s, seq: r?.seq || groups.get(no).length + 1 }); }
-    if (!all.length) return h("p", { class: "note" }, "Chưa có buổi nào được điểm danh.");
-    return h("div", { id: "attendance" }, [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([no, list]) => h("div", { class: "attblock" }, h("div", { class: "note" }, no ? `RC${no}` : "Chưa xếp RC"),
+    if (!all.length) return h("p", { class: "note" }, "No classes marked yet.");
+    return h("div", { id: "attendance" }, [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([no, list]) => h("div", { class: "attblock" }, h("div", { class: "note" }, no ? `RC${no}` : "No cycle yet"),
       h("div", { class: "attgrid" }, Array.from({ length: Math.max(10, ...list.map((x) => x.seq)) }, (_, i) => { const x = list.find((y) => y.seq === i + 1);
         return x ? h("button", { type: "button", class: "attcell " + (x.s.attendance[sc] === "Absent" ? "warn" : "ok"), title: STATUS_LABEL[x.s.attendance[sc]]?.[0] || "", onclick: () => { tab = "rc" + (no || ""); render(x.s.id); } }, h("b", {}, i + 1), h("span", {}, dm(x.s.date)), h("em", {}, x.s.attendance[sc] === "Absent" ? "ABSENT" : "PRESENT"))
           : h("div", { class: "attcell empty" }, h("b", {}, i + 1)); })))));
@@ -177,50 +184,51 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Đóng", on
   // Mục tiêu học tập (admin nhập ở form học viên) và ghi chú của giáo viên (giáo viên và admin sửa được, học viên và agency chỉ xem)
   function goalsAndNotes(st) {
     const canNote = role === "teacher" || role === "admin";
-    const msg = h("span", { class: "note", id: "noteMsg" }), ta = h("textarea", { id: "teacherNotes", rows: "3", placeholder: "Ghi chú về học viên: điểm mạnh, điểm cần lưu ý, cách học phù hợp..." }, st.teacherNotes || "");
+    const msg = h("span", { class: "note", id: "noteMsg" }), ta = h("textarea", { id: "teacherNotes", rows: "3", placeholder: "Notes about the student: strengths, what to watch, how they learn best..." }, st.teacherNotes || "");
     const save = h("button", { type: "button", class: "p", id: "noteSave", onclick: async (e) => {
-      e.target.disabled = true; msg.className = "note"; msg.textContent = "Đang lưu...";
-      try { await updateDoc(doc(db, "students", sc), { teacherNotes: ta.value.trim() }); st.teacherNotes = ta.value.trim(); msg.textContent = "Đã lưu ghi chú."; }
-      catch (err) { msg.className = "msg err"; msg.textContent = "Không lưu được: " + (err.code || err.message); }
-      e.target.disabled = false; } }, "Lưu ghi chú");
+      e.target.disabled = true; msg.className = "note"; msg.textContent = "Saving...";
+      try { await updateDoc(doc(db, "students", sc), { teacherNotes: ta.value.trim() }); st.teacherNotes = ta.value.trim(); msg.textContent = "Notes saved."; }
+      catch (err) { msg.className = "msg err"; msg.textContent = "Not saved: " + (err.code || err.message); }
+      e.target.disabled = false; } }, "Save notes");
     return h("div", { class: "pillrow", style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:14px;align-items:start" },
-      h("div", { class: "kv", id: "goalBox", style: "display:block" }, h("span", { class: "k" }, "Mục tiêu học tập"), h("p", { style: "margin:4px 0 0;font-weight:700" }, st.targetScore || "Chưa đặt mục tiêu"), st.objectives ? h("p", { class: "note", style: "white-space:pre-wrap;margin:6px 0 0" }, st.objectives) : null),
-      h("div", { class: "dossier-note-box", id: "noteBox" }, h("span", { class: "k", style: "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary)" }, "Ghi chú của giáo viên"),
-        canNote ? [ta, h("div", { class: "row", style: "margin-top:8px" }, msg, save)] : h("p", { id: "noteRead", style: "white-space:pre-wrap;margin:6px 0 0" }, st.teacherNotes || "Chưa có ghi chú.")));
+      h("div", { class: "kv", id: "goalBox", style: "display:block" }, h("span", { class: "k" }, "Learning goal"), h("p", { style: "margin:4px 0 0;font-weight:700" }, st.targetScore || "No goal set yet"), st.objectives ? h("p", { class: "note", style: "white-space:pre-wrap;margin:6px 0 0" }, st.objectives) : null),
+      h("div", { class: "dossier-note-box", id: "noteBox" }, h("span", { class: "k", style: "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary)" }, "Teacher's notes"),
+        canNote ? [ta, h("div", { class: "row", style: "margin-top:8px" }, msg, save)] : h("p", { id: "noteRead", style: "white-space:pre-wrap;margin:6px 0 0" }, st.teacherNotes || "No notes yet.")));
   }
   function general() {
     const enr = courseOf[sc], st = students[sc] || {}, tn = [...new Set(mine().map((s) => tname(s.teacherId)).filter(Boolean))].join(", ");
     return h("div", {},
-      h("div", { class: "kv" }, [["Học viên", st.fullName || sc], ["Mã học viên", sc], ["Khóa học", enr?.courseId || "—"], ["Gói học", enr && (enr.startDate || enr.endDate) ? `${dmy(enr.startDate) || "?"} - ${dmy(enr.endDate) || "?"}${" (" + pkgLabel(enr.status) + ")"}` : "—"], tn ? ["Giáo viên", tn] : null,
-        ["Link lớp", safeUrl(st.meetLink) ? h("a", { href: st.meetLink, target: "_blank", rel: "noopener noreferrer" }, "Vào lớp") : "—"]].filter(Boolean).map(([k, v]) => h("div", {}, h("span", { class: "k" }, k), h("span", {}, v)))),
+      h("div", { class: "kv" }, [["Student", st.fullName || sc], ["Student code", sc], ["Course", enr?.courseId || "—"], ["Package", enr && (enr.startDate || enr.endDate) ? `${dmy(enr.startDate) || "?"} - ${dmy(enr.endDate) || "?"}${" (" + pkgLabel(enr.status) + ")"}` : "—"], tn ? ["Teacher", tn] : null,
+        ["Class link", safeUrl(st.meetLink) ? h("a", { href: st.meetLink, target: "_blank", rel: "noopener noreferrer" }, "Join class") : "—"]].filter(Boolean).map(([k, v]) => h("div", {}, h("span", { class: "k" }, k), h("span", {}, v)))),
+      renderProgress(evs().filter((e) => e.status === "Approved" || !e.status), spec()),
       goalsAndNotes(st),
       h("h4", {}, "Student's Level"), levelTable(), editNo != null ? evalForm(editNo) : null,
       h("h4", {}, "Comparison Table"), comparison(),
-      h("h4", {}, `Attendance (${counted().length} buổi tính)`), attendanceGrid());
+      h("h4", {}, `Attendance (${counted().length} counted classes)`), attendanceGrid());
   }
   function rcTab(no) {
     const list = counted().filter((s) => rcOf(s, sc)?.no === no);
-    return h("div", {}, h("p", { class: "note" }, `RC${no}: ${list.length}/10 buổi (Có mặt và Vắng đều tính, Hủy không tính).`),
-      list.length ? list.map(sessionCard) : h("p", { class: "note" }, "Chưa có buổi học nào trong RC này."), evalBlock(no));
+    return h("div", {}, h("p", { class: "note" }, `RC${no}: ${list.length}/10 classes (Present and Absent count, Cancelled does not).`),
+      list.length ? list.map(sessionCard) : h("p", { class: "note" }, "No classes in this cycle yet."), evalBlock(no));
   }
   function pendingTab() {
     const list = pending();
-    return h("div", {}, h("p", { class: "note" }, "Các buổi chưa điểm danh, sắp tới hoặc đã hủy của học viên này. Điểm danh xong buổi sẽ vào RC tương ứng."), list.length ? list.map(sessionCard) : h("p", { class: "note" }, "Không có buổi nào đang chờ."));
+    return h("div", {}, h("p", { class: "note" }, "Classes not marked yet, coming up, or cancelled. A class moves into its cycle once it is marked Present or Absent."), list.length ? list.map(sessionCard) : h("p", { class: "note" }, "Nothing waiting."));
   }
 
   function render(focus) {
     const nos = rcNos(), pend = pending(), cnt = counted().length, st = students[sc] || {}, enr = courseOf[sc];
     const want = focus ? mine().find((s) => s.id === focus) : null;
     if (!canEditSessions && tab === "new") tab = null;
-    if (!tab) tab = want ? (isCounted(want.attendance?.[sc]) ? "rc" + rcOf(want, sc)?.no : "new") : canEditSessions && pend.length ? "new" : nos.length ? "rc" + nos[nos.length - 1] : "general";
+    if (!tab) tab = want ? (isCounted(want.attendance?.[sc]) ? "rc" + rcOf(want, sc)?.no : "new") : !canEditSessions ? "general" : pend.length ? "new" : nos.length ? "rc" + nos[nos.length - 1] : "general";
     if (!canEditSessions && tab === "new") tab = "general";
     if (tab !== "general" && tab !== "new" && !nos.includes(Number(tab.slice(2)))) tab = "general";
-    const tabs = [["general", "General"], ...nos.map((n) => ["rc" + n, "RC" + n]), canEditSessions ? ["new", `Buổi mới${pend.length ? " (" + pend.length + ")" : ""}`] : null].filter(Boolean);
+    const tabs = [["general", "General"], ...nos.map((n) => ["rc" + n, "RC" + n]), canEditSessions ? ["new", `Other classes${pend.length ? " (" + pend.length + ")" : ""}`] : null].filter(Boolean);
     if (only) tab = only;
     const body = tab === "general" ? general() : tab === "new" ? pendingTab() : rcTab(Number(tab.slice(2)));
     root.replaceChildren(...[
       head ? h("div", { class: "dhead" }, h("div", { class: "avatar" }, (st.fullName || sc).trim().charAt(0).toUpperCase()),
-        h("div", { style: "flex:1;min-width:0" }, h("h3", { style: "margin:0" }, st.fullName || sc), h("div", { class: "note" }, `${sc}${enr?.courseId ? " · " + enr.courseId : ""} · ${cnt} buổi đã học`)),
+        h("div", { style: "flex:1;min-width:0" }, h("h3", { style: "margin:0" }, st.fullName || sc), h("div", { class: "note" }, `${sc}${enr?.courseId ? " · " + enr.courseId : ""} · ${cnt} classes taken`)),
         scs.length > 1 ? h("select", { id: "dossierPick", style: "width:auto", onchange: (e) => { sc = e.target.value; tab = null; editNo = null; render(); } }, scs.map((x) => h("option", { value: x, selected: x === sc }, students[x]?.fullName || x))) : null,
         onClose ? h("button", { type: "button", class: "s", id: "dossierClose", onclick: onClose }, closeLabel) : null) : null,
       only ? null : h("div", { class: "dtabs" }, tabs.map(([k, l]) => h("button", { type: "button", "data-dtab": k, "aria-current": String(k === tab), onclick: () => { tab = k; editNo = null; render(); } }, l))),

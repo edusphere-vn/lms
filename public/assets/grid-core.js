@@ -1,7 +1,7 @@
 // Loi tinh toan cua luoi lich (khong dung DOM de co the kiem thu bang node --test).
 // Luoi: 7 cot (Thu Hai..Chu nhat) x 36 dong (06:00..23:30, moi dong 30 phut), gio VN.
 // Mot o = { t: "ten hoc vien", k: "na" | "res" | undefined }. k="na": Khong ranh, k="res": Giu cho.
-export const DAYS = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"];
+export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const START_MIN = 6 * 60, END_MIN = 24 * 60, STEP = 30;
 export const ROWS = (END_MIN - START_MIN) / STEP, COLS = 7;
 

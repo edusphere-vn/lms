@@ -9,7 +9,7 @@ const HOME = { admin: "admin.html", teacher: "app.html#teacher", student: "app.h
 async function afterLogin(user) {
   const snap = await getDoc(doc(db, "users", user.uid));
   const profile = snap.exists() ? snap.data() : null;
-  if (!profile) { await signOut(auth); show("login"); say("loginMsg", "Tài khoản chưa được cấp quyền. Liên hệ admin."); return; }
+  if (!profile) { await signOut(auth); show("login"); say("loginMsg", "This account has no access yet. Please contact the admin."); return; }
   if (profile.mustChangePassword) { show("change"); return; }
   location.href = HOME[profile.role] || "app.html";
 }
@@ -20,15 +20,15 @@ $("loginForm").addEventListener("submit", async (e) => {
     const cred = await signInWithEmailAndPassword(auth, usernameToEmail($("username").value), $("password").value);
     await afterLogin(cred.user);
   } catch (err) {
-    say("loginMsg", "Sai tên đăng nhập hoặc mật khẩu.");
+    say("loginMsg", "Wrong username or password.");
   }
 });
 
 $("changeForm").addEventListener("submit", async (e) => {
   e.preventDefault(); say("changeMsg", "");
   const a = $("newPassword").value, b = $("newPassword2").value;
-  if (a.length < 8) return say("changeMsg", "Mật khẩu mới cần ít nhất 8 ký tự.");
-  if (a !== b) return say("changeMsg", "Hai mật khẩu không khớp.");
+  if (a.length < 8) return say("changeMsg", "The new password needs at least 8 characters.");
+  if (a !== b) return say("changeMsg", "The two passwords do not match.");
   try {
     const user = auth.currentUser;
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, $("password").value));
@@ -36,7 +36,7 @@ $("changeForm").addEventListener("submit", async (e) => {
     await updateDoc(doc(db, "users", user.uid), { mustChangePassword: false });
     await afterLogin(user);
   } catch (err) {
-    say("changeMsg", "Không đổi được mật khẩu. Đăng nhập lại rồi thử lại.");
+    say("changeMsg", "Could not change the password. Sign in again and try again.");
   }
 });
 

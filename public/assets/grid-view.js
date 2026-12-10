@@ -16,11 +16,11 @@ export function renderGridView(cells, { h, onPick = null }) {
       if (skip.has(`${r}_${c}`)) continue;
       const x = at(r, c), n = span.get(`${r}_${c}`) || 1;
       const cls = !x ? "empty-slot" : x.k === "na" ? "na" : x.k === "res" ? "res" : x.t ? "esl" : "empty-slot";
-      tds.push(h("td", { class: `cell ${cls}${onPick && cls === "esl" ? " clickable" : ""}`, rowspan: n > 1 ? String(n) : null, onclick: onPick && cls === "esl" ? () => onPick(x.t) : null, title: x?.t || (x?.k === "na" ? "Không rảnh" : x?.k === "res" ? "Giữ chỗ" : "") }, x?.t || (x?.k === "res" ? "Giữ chỗ" : "")));
+      tds.push(h("td", { class: `cell ${cls}${onPick && cls === "esl" ? " clickable" : ""}`, rowspan: n > 1 ? String(n) : null, onclick: onPick && cls === "esl" ? () => onPick(x.t) : null, title: x?.t || (x?.k === "na" ? "Not available" : x?.k === "res" ? "Reserved" : "") }, x?.t || (x?.k === "res" ? "Reserved" : "")));
     }
     body.push(h("tr", {}, tds));
   }
   return h("div", {},
-    h("div", { class: "legend" }, h("span", {}, h("i", { style: "background:#9fc5e8" }), "Có lớp"), h("span", {}, h("i", { style: "background:#980000" }), "Không rảnh"), h("span", {}, h("i", { style: "background:#ffe94d" }), "Giữ chỗ")),
+    h("div", { class: "legend" }, h("span", {}, h("i", { style: "background:#9fc5e8" }), "Class"), h("span", {}, h("i", { style: "background:#980000" }), "Not available"), h("span", {}, h("i", { style: "background:#ffe94d" }), "Reserved")),
     h("div", { class: "gridwrap", id: "gridView" }, h("table", { class: "grid ro" }, h("thead", {}, h("tr", {}, h("th", { class: "tm" }, ""), DAYS.map((d, c) => h("th", { class: c === todayCol ? "today" : "" }, d)))), h("tbody", {}, body))));
 }

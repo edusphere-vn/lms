@@ -3,6 +3,8 @@
 // chi can mot hoc vien Present la tra du; tat ca Cancelled hoac chua diem danh = 0 (chua diem danh duoc bao rieng).
 // Lop demo (session.kind = "demo"): moi buoi Co mat/Vang tinh dung MOT muc rate_demo (mac dinh 0), nen sau nay them bonus chi can sua rate_demo.
 // Gia 100p mac dinh gap doi 50p (gia dinh, sua o config rate_100 / rate_absent_100).
+import { rulesApply, missingParts, DEFAULT_RULES_FROM } from "./report-rules.js";
+// From the report rules start date, a class is paid only when its report is complete (see report-rules.js).
 export const DEFAULT_RATES = { r25: 100, r50: 200, r100: 400, a25: 25, a50: 50, a100: 100, demo: 0 };
 const num = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v));
 export function ratesFor(config, teacher) {
@@ -13,7 +15,12 @@ export function ratesFor(config, teacher) {
     demo: c("rate_demo", DEFAULT_RATES.demo) };   // lớp demo: một mức chung cho mọi giáo viên
 }
 const tierOf = (minutes) => ((minutes || 25) >= 100 ? "100" : (minutes || 25) >= 50 ? "50" : "25");
-export function sessionPay(s, rates) {
+export function sessionPay(s, rates, from = null) {
+  const p = basePay(s, rates);
+  if (from && p.amount && rulesApply(s, from)) { const missing = missingParts(s); if (missing.length) return { ...p, amount: 0, due: p.amount, missing }; }
+  return p;
+}
+function basePay(s, rates) {
   const tier = tierOf(s.minutes), st = (s.scs || []).map((sc) => s.attendance?.[sc] || "");
   if (s.kind === "demo") {
     if (st.includes("Present")) return { status: "Present", amount: rates.demo, demo: true };
@@ -28,22 +35,24 @@ export function sessionPay(s, rates) {
 export const monthRange = (ym) => { const [y, m] = ym.split("-").map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return { from: `${ym}-01`, to: `${ym}-${String(last).padStart(2, "0")}` }; };
 // sessions: buoi trong ky; teachers: [{id, name, rate25...}]; config: {rate_25:{value}}
 // allowances: { [teacherId]: {amount, note} } phụ cấp admin nhập theo tháng, cộng thêm vào lương buổi học
-export function computePayroll({ sessions, teachers, config, allowances = {} }) {
+export function computePayroll({ sessions, teachers, config, allowances = {}, rulesFrom = DEFAULT_RULES_FROM, monthFrom = "" }) {
   const tmap = Object.fromEntries(teachers.map((t) => [t.id, t])), out = new Map();
   for (const s of [...sessions].sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")))) {
     const tid = s.teacherId || "";
-    if (!out.has(tid)) out.set(tid, { teacherId: tid, name: tmap[tid]?.name || tid || "(chưa có giáo viên)", total: 0, present: 0, absent: 0, cancelled: 0, unreported: 0, locked: 0, demo: 0, lines: [] });
-    const row = out.get(tid), p = sessionPay(s, ratesFor(config, tmap[tid]));
-    row.total += p.amount; row.lines.push({ id: s.id, date: s.date, time: s.time || "", minutes: s.minutes || 25, scs: s.scs || [], status: p.status, amount: p.amount, demo: !!p.demo, locked: !!s.locked });
+    if (!out.has(tid)) out.set(tid, { teacherId: tid, name: tmap[tid]?.name || tid || "(no teacher)", total: 0, present: 0, absent: 0, cancelled: 0, unreported: 0, incomplete: 0, late: 0, locked: 0, demo: 0, lines: [] });
+    const row = out.get(tid), p = sessionPay(s, ratesFor(config, tmap[tid]), rulesFrom), late = !!monthFrom && s.date < monthFrom;
+    row.total += p.amount; row.lines.push({ id: s.id, date: s.date, time: s.time || "", minutes: s.minutes || 25, scs: s.scs || [], status: p.status, amount: p.amount, demo: !!p.demo, locked: !!s.locked, missing: p.missing || [], due: p.due || 0, late });
+    if (p.missing) row.incomplete++;
+    if (late) row.late++;
     if (p.demo) row.demo++;   // lớp demo tính riêng, không cộng vào Có mặt / Vắng
     else if (p.status === "Present") row.present++; else if (p.status === "Absent") row.absent++; else if (p.status === "Cancelled") row.cancelled++; else row.unreported++;
     if (s.locked) row.locked++;
   }
-  for (const [tid, a] of Object.entries(allowances)) if (num(a?.amount) && !out.has(tid)) out.set(tid, { teacherId: tid, name: tmap[tid]?.name || tid, total: 0, present: 0, absent: 0, cancelled: 0, unreported: 0, locked: 0, demo: 0, lines: [] });
+  for (const [tid, a] of Object.entries(allowances)) if (num(a?.amount) && !out.has(tid)) out.set(tid, { teacherId: tid, name: tmap[tid]?.name || tid, total: 0, present: 0, absent: 0, cancelled: 0, unreported: 0, incomplete: 0, late: 0, locked: 0, demo: 0, lines: [] });
   for (const row of out.values()) { row.allowance = num(allowances[row.teacherId]?.amount) ?? 0; row.allowanceNote = allowances[row.teacherId]?.note || ""; row.grand = row.total + row.allowance; }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-export const payrollCsv = (rows, label) => "﻿" + [["Kỳ", "Giáo viên", "Ngày", "Giờ", "Phút", "Học viên", "Trạng thái", "Lương"].map(q).join(",")]
-  .concat(rows.flatMap((r) => r.lines.map((l) => [label, r.name, l.date, l.time, l.minutes, l.scs.join("+"), (l.demo ? "Demo · " : "") + (l.status || "Chưa điểm danh"), l.amount].map(q).join(","))))
-  .concat(rows.flatMap((r) => [[label, r.name, "PHỤ CẤP", "", "", "", r.allowanceNote || "", r.allowance || 0], [label, r.name, "TỔNG", "", "", "", "", r.grand ?? r.total]].map((x) => x.map(q).join(",")))).join("\n");
+export const payrollCsv = (rows, label) => "﻿" + [["Month", "Teacher", "Date", "Time", "Minutes", "Students", "Status", "Pay"].map(q).join(",")]
+  .concat(rows.flatMap((r) => r.lines.map((l) => [label, r.name, l.date, l.time, l.minutes, l.scs.join("+"), (l.missing?.length ? "Report missing · " : "") + (l.demo ? "Trial · " : "") + (l.status || "Not marked") + (l.late ? " · late report" : ""), l.amount].map(q).join(","))))
+  .concat(rows.flatMap((r) => [[label, r.name, "BONUS", "", "", "", r.allowanceNote || "", r.allowance || 0], [label, r.name, "TOTAL", "", "", "", "", r.grand ?? r.total]].map((x) => x.map(q).join(",")))).join("\n");

@@ -2359,23 +2359,29 @@ html, body { font-size: 13px; }
 .proof-full { width: 100%; max-height: 70vh; object-fit: contain; background: #101828; border-radius: 8px; }
 
 /* progress chart in the student report */
-.perf { padding: 14px 16px; margin: 12px 0; }
-.perf-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .perf-head h3 { font-size: 14px; margin: 0; }
-.perf-plot { position: relative; margin-top: 8px; }
-.perf-svg { width: 100%; height: auto; display: block; overflow: visible; }
-.perf-grid { stroke: #E4E7EC; stroke-dasharray: 4 4; } .perf-base { stroke: #D0D5DD; }
-.perf-lvl { font-size: 11px; font-weight: 600; fill: var(--text-muted); } .perf-axis { font-size: 11px; fill: var(--text-muted); }
-.perf-line { fill: none; stroke: var(--accent-primary); stroke-width: 2; stroke-linejoin: round; }
+/* Student report: Student's Level table + score line graph side by side */
+.level-progress { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 14px; margin: 14px 0; align-items: stretch; }
+@media (max-width: 900px) { .level-progress { grid-template-columns: minmax(0, 1fr); } }
+.lp-box { background: #fff; border: 1px solid var(--border-color, #E4E7EC); border-radius: 10px; padding: 12px 14px; min-width: 0; display: flex; flex-direction: column; }
+.lp-box > h4, .perf-head h4 { margin: 0 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary, #475467); }
+.lp-table .wrap { overflow-x: auto; margin: 0; }
+.lp-table .evtable { font-size: 12px; } .lp-table .evtable th, .lp-table .evtable td { padding: 6px 4px; } .lp-table .evtable th:first-child, .lp-table .evtable td:first-child { padding-left: 10px; } .lp-table .evtable th:last-child, .lp-table .evtable td:last-child { padding-right: 10px; } .lp-table .evtable th { font-size: 11px; line-height: 1.25; }
+.perf { display: flex; flex-direction: column; height: 100%; }
+.perf-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.perf-key { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+.perf-key i { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--accent-primary); margin-left: 6px; } .perf-key i.perf-key-dash { border-top: 1px dashed #98A2B3; }
+.perf-plot { position: relative; flex: 1; min-height: 230px; }
+.perf-svg { display: block; overflow: visible; position: absolute; left: 0; top: 0; }
+.perf-grid { stroke: #F2F4F7; } .perf-base { stroke: #D0D5DD; }
+.perf-lvl-line { stroke: #98A2B3; stroke-dasharray: 4 4; stroke-width: 1; }
+.perf-lvl { font-size: 11px; font-weight: 600; fill: var(--text-muted, #667085); } .perf-axis { font-size: 11px; fill: var(--text-muted, #667085); }
+.perf-area { fill: var(--accent-primary); fill-opacity: .07; stroke: none; }
+.perf-line { fill: none; stroke: var(--accent-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .perf-dot { fill: var(--accent-primary); stroke: #fff; stroke-width: 2; } .perf-hit { fill: transparent; cursor: pointer; }
-.perf-pt:focus { outline: none; } .perf-pt:focus .perf-dot { stroke: var(--accent-hover); stroke-width: 3; }
-.perf-last { font-size: 12px; font-weight: 700; fill: var(--text-primary); }
-.perf-tip { position: absolute; transform: translate(-50%, calc(-100% - 14px)); background: #101828; color: #fff; border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; pointer-events: none; display: flex; flex-direction: column; }
-.perf-skills { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; } .perf-skills h4 { font-size: 13px; margin: 0; }
-.perf-skill { display: grid; grid-template-columns: 110px 1fr 70px; gap: 10px; align-items: center; }
-.perf-bar { display: flex; height: 8px; background: #EEF0F3; border-radius: 4px; overflow: hidden; gap: 2px; }
-.perf-from { background: #B2CCFF; display: inline-block; height: 8px; } .perf-gain { background: var(--accent-primary); display: inline-block; height: 8px; } .perf-drop { background: #F79009; display: inline-block; height: 8px; }
-.perf-skill-val { text-align: right; }
-.perf-legend { display: flex; gap: 14px; } .perf-legend span { display: inline-flex; align-items: center; gap: 6px; } .perf-legend i { width: 10px; height: 8px; border-radius: 2px; }
+.perf-pt:focus { outline: none; } .perf-pt:focus .perf-dot, .perf-pt:hover .perf-dot { stroke: var(--accent-primary); stroke-width: 3; fill: #fff; }
+.perf-last { font-size: 12px; font-weight: 700; fill: var(--text-primary, #101828); }
+.perf-tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); background: #101828; color: #fff; border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; pointer-events: none; display: flex; flex-direction: column; z-index: 2; }
+.perf-empty { margin: auto 0; text-align: center; }
 
 /* Row "⋯" menu (admin lists) */
 .row-menu { position: relative; display: inline-block; }
@@ -2404,3 +2410,9 @@ dialog.class-mat-dialog { width: min(620px, calc(100vw - 32px)); max-height: cal
 .class-mat-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .class-mat-row .input-control { flex: 1 1 160px; width: auto; }
 .class-mat-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 16px; } .class-mat-foot > span { flex: 1; }
+.lp-table .evtable tbody th { text-align: left; font-weight: 600; white-space: nowrap; background: none; color: var(--text-primary, #101828); border-bottom: 1px solid var(--bg-subtle); }
+.lp-table .evtable tbody tr:last-child th { border-bottom: 0; }
+.lp-table .evtable .lv-total { font-weight: 700; }
+.lp-table .evtable .lv-act { white-space: nowrap; text-align: right; }
+.lp-table .evtable tbody th .badge { display: table; margin-top: 3px; font-size: 10px; padding: 0 6px; font-weight: 600; }
+.lp-table .evtable .lv-act button { padding: 2px 8px; font-size: 11.5px; min-height: 0; }

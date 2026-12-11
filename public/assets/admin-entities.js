@@ -9,7 +9,7 @@ import { slotsForName, DAYS, normName } from "./grid-core.js";
 import { MINUTE_OPTIONS, STAGES, stageOf, isDemo, DEMO_STATUS, demoStatusOf } from "./demo-core.js";
 import { PACKAGE_STATUSES, pkgStatus, isOverdueOngoing } from "./package-core.js";
 import { openDemoDialog, openEnrollDialog, openRescheduleDialog, openCancelDemoDialog } from "./admin-demo.js";
-import { h, dmy, pill, safeUrl, toast, todayIso } from "./dom.js";
+import { h, dmy, pill, safeUrl, toast, todayIso, plural } from "./dom.js";
 import { MATERIAL_TYPES, typeLabel } from "./materials-view.js";
 import { openClassMaterials } from "./class-materials.js";
 
@@ -129,7 +129,7 @@ const rowMenu = (id, items) => h("details", { class: "row-menu", "data-menu": id
   h("div", { class: "row-menu-list", onclick: (e) => { if (e.target.closest("button")) e.currentTarget.parentElement.open = false; } }, items.filter(Boolean)));
 document.addEventListener("click", (e) => { for (const m of document.querySelectorAll("details.row-menu[open]")) if (!m.contains(e.target)) m.open = false; });
 const nameLink = (ent, r, text) => h("button", { type: "button", class: "name-link", "data-drill": r[ent.id], title: ent.coll === "students" ? "Open report" : "See students", onclick: () => openDrill(ent, r) }, text);
-const countPill = (ent, r) => h("button", { type: "button", class: "pill pill-blue", "data-count": r[ent.id], onclick: () => openDrill(ent, r) }, `${studentsOf(ent, r[ent.id]).length} students`);
+const countPill = (ent, r) => h("button", { type: "button", class: "pill pill-blue", "data-count": r[ent.id], onclick: () => openDrill(ent, r) }, plural(studentsOf(ent, r[ent.id]).length, "student"));
 
 // Trang danh mục (giáo viên, học viên, agency, khóa học, tài liệu, thông báo): hàng tìm kiếm + lọc, thẻ chứa bảng; bấm tên để mở hồ sơ hoặc ngăn kéo danh sách học viên
 async function renderEntity(main, key, alive) {
@@ -197,7 +197,7 @@ async function openRoster(ent, r) {
   const open = (sc) => { close(); openProfile(sc); };
   const back = h("div", { class: "drawer-backdrop open", id: "rosterDrawer", onclick: (e) => { if (e.target === back) close(); } },
     h("div", { class: "drawer-panel", role: "dialog", "aria-modal": "true" },
-      h("div", { class: "modal-header" }, h("div", {}, h("h3", { class: "modal-title" }, `Students of ${r.name || id}`), h("p", { class: "note" }, `${list.length} students`)), h("button", { class: "btn btn-xs btn-secondary", type: "button", id: "rosterClose", onclick: close }, "✕")),
+      h("div", { class: "modal-header" }, h("div", {}, h("h3", { class: "modal-title" }, `Students of ${r.name || id}`), h("p", { class: "note" }, plural(list.length, "student"))), h("button", { class: "btn btn-xs btn-secondary", type: "button", id: "rosterClose", onclick: close }, "✕")),
       h("div", { class: "modal-body", style: "flex:1;overflow:auto" }, list.length ? list.map((s) => h("div", { class: "action-item", "data-roster-sc": s.sc },
         h("div", {}, h("a", { class: "link-entity", href: "#", onclick: (e) => { e.preventDefault(); open(s.sc); } }, s.fullName || s.sc), h("div", { class: "note" }, [s.sc, courseOf[s.sc], ent.coll === "agencies" ? (s.teacherIds || []).map(teacherName).join(", ") : s.agencyId].filter(Boolean).join(" · "))),
         h("button", { class: "btn btn-soft btn-xs", type: "button", onclick: () => open(s.sc) }, "Open report"))) : h("p", { class: "note" }, "No students assigned yet.")),

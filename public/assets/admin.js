@@ -26,7 +26,7 @@ onAuthStateChanged(auth, async (u) => {
   const ctx = (el, alive) => ({ db, h, alive, dlg, reload: () => shell.refresh() });
   document.body.classList.add("font-inter");
   shell = mountAppShell({
-    root: document.getElementById("app"), brandSub: "1-on-1 English LMS", identity: { portal: "Edusphere", who: "Admin" }, theme: "blue", footerNote: "Cycle = 10 classes",
+    root: document.getElementById("app"), brandSub: "1-on-1 English LMS", identity: { portal: "Edusphere", who: "Admin" }, theme: "blue",
     onSignOut: () => signOut(auth), initial: "dashboard", banner: lifecycle(),
     groups: [
       { label: "Classes", items: [

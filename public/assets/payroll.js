@@ -6,7 +6,7 @@ import { collection, getDocs, doc, setDoc, query, where } from "./firebase.js";
 import { rowsOf, writeInBatches } from "./data.js";
 import { computePayroll, monthRange, payrollCsv } from "./payroll-core.js";
 import { rulesFrom, rulesApply, isComplete, MISSING_LABEL } from "./report-rules.js";
-import { h, pill, toast, downloadText } from "./dom.js";
+import { h, pill, toast, downloadText, plural } from "./dom.js";
 
 const money = (n) => Math.round(n || 0).toLocaleString("en-US");
 const back = (ym, months) => { const [y, m] = ym.split("-").map(Number), d = new Date(y, m - 1 - months, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; };
@@ -66,7 +66,7 @@ export async function renderPayroll(main, { db, alive = () => true }) {
       };
       acts.replaceChildren(go, csv, lock);
       out.replaceChildren(
-        h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, "Teacher pay"), h("div", { class: "card-desc" }, `${rows.length} teachers, ${sessions.length} classes. Click a teacher to see each class.`)), grand),
+        h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, "Teacher pay"), h("div", { class: "card-desc" }, `${plural(rows.length, "teacher")}, ${plural(sessions.length, "class", "classes")}. Click a teacher to see each class.`)), grand),
           h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Teacher", "Present", "Absent (paid)", "Cancelled", "Waiting for report", "Class pay", "Bonus", "Total"].map((t, i) => h("th", { class: i === 7 ? "right" : "" }, t)))), tbody)), note));
       paint(); say("");
     } catch (e) { say("Could not calculate: " + (e.code || e.message), "err"); }

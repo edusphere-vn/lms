@@ -6,7 +6,7 @@ import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderReportPanel } from "./report-view.js";
 import { buildReport } from "./report-core.js";
 import { paidOf, debtOf, statusOf, isOverdue, rateOf, commissionOf, totalsOf, STATUS_TEXT, STATUS_PILL, lastPayment } from "./tuition-core.js";
-import { h, dmy, vnd, pill, todayIso, initials, downloadText, csvCell, norm } from "./dom.js";
+import { h, dmy, vnd, pill, todayIso, initials, downloadText, csvCell, norm, plural } from "./dom.js";
 
 
 export async function startAgency({ db, user, profile, root, onSignOut }) {
@@ -25,7 +25,7 @@ export async function startAgency({ db, user, profile, root, onSignOut }) {
   let selected = students[0]?.id || "", tab = "sessions", shell = null;
 
   const hero = h("div", { class: "student-hero-bar", id: "agencyHero" }, h("div", { style: "display:flex;align-items:center;gap:14px;flex-wrap:wrap" }, h("div", { class: "stu-initials", style: "width:46px;height:46px;font-size:15px" }, initials(agName)),
-    h("div", {}, h("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }, h("strong", { style: "font-size:16px" }, agName), pill(agencyId, "slate", "mono"), pill(`Commission: ${rate}%`, "amber", "mono"), pill(`${students.length} students`, "indigo", "mono")),
+    h("div", {}, h("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }, h("strong", { style: "font-size:16px" }, agName), pill(agencyId, "slate"), pill(`Commission ${rate}%`, "amber"), pill(plural(students.length, "student"), "indigo")),
       ag.contact ? h("div", { class: "note", style: "margin-top:3px" }, "Contact: ", h("strong", { style: "color:var(--text-primary)" }, ag.contact)) : null)));
 
   // ---- Học viên ----
@@ -64,7 +64,7 @@ export async function startAgency({ db, user, profile, root, onSignOut }) {
     const tbody = h("tbody", {}), badge = h("span", {});
     const view = () => { const q = norm(search.value); return recs.filter((r) => (!q || norm(`${byId[r.sc]?.fullName || ""} ${r.sc}`).includes(q)) && (!st.value || statusOf(r) === st.value)); };
     const paint = () => {
-      const list = view(); badge.replaceChildren(pill(`${list.length} students`, "slate"));
+      const list = view(); badge.replaceChildren(pill(plural(list.length, "student"), "slate"));
       tbody.replaceChildren(...(list.length ? list.map((r) => { const s = statusOf(r), c = commissionOf(r, rate);
         return h("tr", { "data-tuition": r.id }, h("td", {}, h("strong", {}, byId[r.sc]?.fullName || r.sc), h("div", { class: "mono note" }, r.sc)), h("td", {}, r.packageLabel || r.courseId || ""), h("td", { class: "mono", style: "font-weight:600" }, vnd(r.totalFee)),
           h("td", {}, h("div", { class: "mono", style: "font-weight:700;color:var(--accent-primary)" }, vnd(c.estimated)), h("div", { class: "mono note", style: "color:var(--emerald)" }, "On money received: " + vnd(c.reconciled))),
@@ -96,8 +96,8 @@ export async function startAgency({ db, user, profile, root, onSignOut }) {
   }
 
   shell = mountAppShell({
-    root, brandSub: "Agency", identity: { portal: "Agency", name: agName, sub: `${agencyId} · ${students.length} HV · HH ${rate}%`, subMono: true, who: "Agency" }, onSignOut, hero, initial: "students",
-    topRight: (api) => [todayChip(), h("button", { class: "btn btn-primary btn-xs", type: "button", onclick: () => api.show("finance") }, `See fees & commission ${rate}%`)],
+    root, brandSub: "Agency", identity: { portal: "Agency", name: agName, sub: `${plural(students.length, "student")} · ${rate}% commission`, who: "Agency" }, onSignOut, hero, initial: "students",
+    topRight: (api) => [todayChip(), h("button", { class: "btn btn-primary btn-xs", type: "button", "data-goto": "finance", onclick: () => api.show("finance") }, "Fees & commission")],
     groups: [{ label: "", items: [
       { key: "students", label: "Student reports", title: "Student reports", crumb: "Student reports", icon: "users", badgeKind: "indigo", refresh: true, render: (el) => studentsPage(el) },
       { key: "finance", label: "Fees & commission", title: "Fees & commission", icon: "dollar", refresh: true, render: (el) => financePage(el) },

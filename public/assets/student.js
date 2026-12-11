@@ -79,7 +79,7 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
             h("div", { class: "kv", style: "display:block" }, h("span", { class: "k" }, "Total fees"), h("div", { class: "mono", style: "font-weight:700" }, vnd(r.totalFee))), h("div", { class: "kv", style: "display:block" }, h("span", { class: "k" }, "Paid"), h("div", { class: "mono", style: "font-weight:700;color:var(--emerald)" }, vnd(paidOf(r)))),
             h("div", { class: "kv", style: "display:block" }, h("span", { class: "k" }, "Left to pay"), h("div", { class: "mono", style: "font-weight:700;" + (debtOf(r) ? "color:var(--rose)" : "") }, vnd(debtOf(r))))),
             h("div", { class: "fee-bar" }, h("div", { style: `width:${pct}%` })), h("div", { class: "note" }, `${pct}% paid`),
-            h("h4", { style: "margin:16px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary)" }, "Payments"),
+            h("h4", { style: "margin:16px 0 8px" }, "Payments"),
             (r.installments || []).length ? h("div", { style: "display:flex;flex-direction:column;gap:8px" }, r.installments.map((i) => h("div", { class: "receipt-item action-item", "data-receipt": i.receiptNo || "" },
               h("div", {}, h("div", { style: "display:flex;align-items:center;gap:8px" }, i.receiptNo ? pill(i.receiptNo, "emerald", "mono") : null, h("strong", { class: "mono" }, dmy(i.date))), (i.method || i.note) ? h("div", { class: "note", style: "margin-top:4px" }, [i.method, i.note].filter(Boolean).join(" · ")) : null),
               h("div", { class: "mono", style: "font-weight:700;color:var(--emerald)" }, "+" + vnd(i.amount)))))
@@ -88,7 +88,7 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
   }
 
   shell = mountAppShell({
-    root, brandSub: "Student", identity: { portal: "Student", name, sub: `${sc} · RC${rep.rcNo} (${rep.inRc}/10)`, subMono: true, who: "Student" }, onSignOut, hero, initial: "schedule",
+    root, brandSub: "Student", identity: { portal: "Student", name, sub: `${sc} · RC${rep.rcNo} (${rep.inRc}/10)`, who: "Student" }, onSignOut, hero, initial: "schedule",
     topRight: (api) => [todayChip(), meet ? h("a", { class: "btn btn-primary btn-xs", href: meet, target: "_blank", rel: "noopener noreferrer" }, "▶ Join class") : h("button", { class: "btn btn-primary btn-xs", type: "button", onclick: () => api.show("schedule") }, "▶ Join class")],
     groups: [{ label: "", items: [
       { key: "schedule", label: "My classes", title: "My classes", icon: "calendar", badgeKind: "indigo", refresh: true, render: (el) => schedulePage(el) },

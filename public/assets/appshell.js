@@ -35,11 +35,9 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
     i.icon && !sub ? icon(i.icon) : null, i.label, h("span", { class: "nav-badge " + (i.badgeKind || "amber"), "data-badge": i.key, hidden: true }));
   const roleCard = identity.name ? h("div", { class: "sidebar-role-card" }, h("div", { class: "role-avatar" }, initials(identity.name)),
     h("div", { style: "min-width:0" }, h("div", { class: "role-name", style: "font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, identity.name),
-      h("div", { class: identity.subMono ? "role-sub mono" : "role-sub" }, identity.sub || ""))) : null;
+      h("div", { class: "role-sub" }, identity.sub || ""))) : null;
   const signOut = h("button", { class: "btn btn-secondary btn-xs", id: "out", type: "button", onclick: onSignOut }, "Sign out");
-  const footer = footerNote
-    ? h("div", { class: "sidebar-footer sidebar-footer-note" }, h("span", { class: "live-dot" }), h("span", { style: "flex:1" }, footerNote), signOut)
-    : h("div", { class: "sidebar-footer" }, h("div", { class: "role-switch-header" }, h("span", {}, identity.who || ""), h("span", { class: "mono", style: "color:var(--emerald)" }, "● Live")), signOut);
+  const footer = h("div", { class: "sidebar-footer" }, h("span", { class: "footer-who" }, roleCard ? "" : `Signed in as ${(identity.who || identity.portal || "").toLowerCase()}`), signOut);
   const sidebar = h("aside", { class: "sidebar", "aria-label": "Main menu" },
     h("div", { class: "sidebar-brand" }, h("a", { class: "brand-lockup", href: "#", onclick: (e) => { e.preventDefault(); show(initial || items[0].key); } }, h("div", { class: "brand-mark" }, "E"), h("div", {}, h("span", { class: "brand-name" }, "Edusphere"), h("span", { class: "brand-sub" }, brandSub))),
       h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Close menu", onclick: () => toggle(false) }, "✕")),
@@ -70,8 +68,10 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
     crumbPage.textContent = item.crumb || item.label.replace(/^\d+\.\s*/, ""); title.textContent = item.title || item.label; toggle(false);
     try { history.replaceState(null, "", location.pathname + location.search + "#" + key); } catch { /* khong sao */ }
     window.scrollTo?.(0, 0);
+    for (const b of right.querySelectorAll("[data-goto]")) b.hidden = b.dataset.goto === key;
     if (item.refresh || !rendered.has(key)) { rendered.add(key); await paint(key); }
     api.current = key;
+    for (const b of right.querySelectorAll("[data-goto]")) b.hidden = b.dataset.goto === key;
   }
   // vẽ lại một trang (kể cả trang đang ẩn) hoặc đánh dấu để lần mở sau vẽ lại
   function refresh(key = api.current) { if (key === api.current) return paint(key); rendered.delete(key); }
@@ -86,5 +86,5 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
 // Ô "Hôm nay: CN, 29/11/2026" ở góc phải thanh trên (như file mẫu)
 export function todayChip() {
   const d = new Date(), wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()], mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
-  return h("span", { class: "pill pill-slate mono today-chip" }, `Today: ${wd}, ${mon} ${d.getDate()}, ${d.getFullYear()}`);
+  return h("span", { class: "today-chip" }, `${wd}, ${mon} ${d.getDate()}`);
 }

@@ -87,7 +87,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
     el.replaceChildren(
       h("div", { class: "greeting-banner" }, h("div", {}, h("h2", {}, `Hello, ${me.name}`),
         h("p", { class: "note" }, `You have ${todays.length} ${todays.length === 1 ? "class" : "classes"} today`, rc.due.length ? `, and ${rc.due.length} ${rc.due.length === 1 ? "student needs" : "students need"} an end-of-cycle test.` : ".")),
-        h("div", { class: "page-actions" }, h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => shell.show("schedule") }, "My schedule"), h("button", { class: "btn btn-primary btn-xs", type: "button", onclick: () => shell.show("report") }, "Write class reports"))),
+        h("div", { class: "page-actions" }, h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => shell.show("schedule") }, "My schedule"))),
       h("div", { class: "kpi-strip", id: "tStats" }, kpi("My students", list.length, "Regular weekly classes"), kpi("Classes today", `${todays.length}`, `${done} of ${todays.length} reports done`),
         kpi("Reports to do", `${pend}`, "Not paid until the report is complete"), kpi(`Pay so far (${ym.slice(5)}/${ym.slice(0, 4)})`, vnd(p.total + allow), p.incomplete ? `${p.incomplete} ${p.incomplete === 1 ? "class waits" : "classes wait"} for a report` : allow ? `Includes bonus ${vnd(allow)}` : "Updates as you report classes")),
       h("section", { class: "block" }, h("div", { class: "block-head" }, h("h3", {}, "End-of-cycle tests"), h("span", { class: "note" }, "Shown when a student reaches class 9 or 10 of a 10-class cycle")),
@@ -162,7 +162,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
   let tab = "all";
   function reportPage(el) {
     const box = h("div", { class: "rep-list", id: "weeklyReports" }), fsearch = h("input", { type: "search", id: "tSearch", class: "input-control", placeholder: "Search students", oninput: () => paint() });
-    const label = h("strong", { id: "weekLabel", class: "mono" }), chips = h("div", { class: "chips", id: "repChips" }), summary = h("span", { class: "note", id: "paySummary" });
+    const label = h("strong", { id: "weekLabel" }), chips = h("div", { class: "chips", id: "repChips" }), summary = h("span", { class: "note", id: "paySummary" });
     const nav = (d) => { week = new Date(week); week.setDate(week.getDate() + d); openId = null; paint(); };
     const bar = h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, h("div", { class: "week-nav" }, h("button", { id: "prevWeek", type: "button", "aria-label": "Previous week", onclick: () => nav(-7) }, "‹"), label,
       h("button", { id: "nextWeek", type: "button", "aria-label": "Next week", onclick: () => nav(7) }, "›")), h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => { week = mondayOf(new Date()); paint(); } }, "This week"), fsearch));
@@ -306,7 +306,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
   const myCourses = [...new Set(Object.keys(students).map((sc) => courseOf[sc]?.courseId).filter(Boolean))];
   shell = mountAppShell({
     root, brandSub: "Teacher", theme: "blue", identity: { portal: "Teacher", name: me.name, sub: myCourses.slice(0, 2).join(" & ") || "Teacher", who: "Teacher" }, onSignOut, initial: q ? "report" : "dashboard",
-    topRight: (api) => [todayChip(), h("button", { class: "btn btn-primary btn-xs", type: "button", onclick: () => api.show("report") }, "Class reports")],
+    topRight: (api) => [todayChip(), h("button", { class: "btn btn-primary btn-xs", type: "button", "data-goto": "report", onclick: () => api.show("report") }, "Class reports")],
     groups: [{ label: "", items: [
       { key: "dashboard", label: "Today", title: "Today", icon: "grid", refresh: true, render: (el) => dashboardPage(el) },
       { key: "schedule", label: "My schedule", title: "My schedule", icon: "calendar", refresh: true, render: (el) => schedulePage(el) },

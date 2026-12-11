@@ -1,6 +1,9 @@
 name = "edusphere-lms-api"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
+# Pull-request Previews (npx wrangler preview in Workers Builds). Empty = preview runs without production
+# bindings and secrets, so it only proves the build; the real API is the production deploy from main.
+previews = { }
 
 [vars]
 PROJECT_ID = "esvn-lms"

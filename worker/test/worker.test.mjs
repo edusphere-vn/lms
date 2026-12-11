@@ -43,7 +43,10 @@ test("admin tao giao vien: gan claims + ghi users doc", async () => {
   const create = calls.find((c) => c.url.endsWith("/accounts"));
   const sent = JSON.parse(create.init.body);
   assert.equal(sent.email, "alden@lms.edusphere.vn");
-  assert.deepEqual(JSON.parse(sent.customAttributes), { role: "teacher", teacherId: "T7" });
+  // claims go through accounts:update (sign-up ignores customAttributes), on the new account
+  const upd = calls.find((c) => c.url.endsWith("/accounts:update")), u = JSON.parse(upd.init.body);
+  assert.equal(u.localId, "new-uid");
+  assert.deepEqual(JSON.parse(u.customAttributes), { role: "teacher", teacherId: "T7" });
   assert.equal(create.init.headers.authorization, "Bearer ya29.fake");
   const doc = calls.find((c) => c.url.includes("/documents/users/new-uid"));
   assert.equal(JSON.parse(doc.init.body).fields.mustChangePassword.booleanValue, true);

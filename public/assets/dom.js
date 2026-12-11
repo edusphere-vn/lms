@@ -15,6 +15,8 @@ export const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString("en-US")}
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // "Mon" for "2026-12-14"; "Dec 14" for "2026-12-14"
 export const dayName = (s) => (s ? DAY[new Date(s + "T00:00:00").getDay()] : "");
+// "1 student", "3 students"
+export const plural = (n, one, many = one + "s") => `${n} ${Number(n) === 1 ? one : many}`;
 export const shortDate = (s) => (s ? `${MON[Number(s.slice(5, 7)) - 1]} ${Number(s.slice(8, 10))}` : "");
 export const norm = (x) => String(x ?? "").toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[̀-ͯ]/g, "");
 export const initials = (name) => { const p = String(name || "?").trim().split(/\s+/); return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase() || "?"; };

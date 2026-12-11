@@ -176,7 +176,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
   }
   function comparison() {
     const rows = Object.values(RUBRICS).filter((r) => r.scale === "CEFR100");
-    return h("div", { class: "wrap" }, h("table", { class: "evtable" }, h("tbody", {}, [["CEFR", ...rows.map((r) => r.level)], ["SCORE", ...rows.map((r) => (r.max === 100 ? `${r.min} – 100` : `${r.min} – ${r.max}`))], ["IELTS Band", ...rows.map((r) => r.ielts)]].map((row, i) => h("tr", {}, row.map((c, j) => h(j === 0 || i === 0 ? "th" : "td", {}, c)))))));
+    return h("div", { class: "wrap" }, h("table", { class: "evtable" }, h("tbody", {}, [["CEFR", ...rows.map((r) => r.level)], ["Score", ...rows.map((r) => (r.max === 100 ? `${r.min} – 100` : `${r.min} – ${r.max}`))], ["IELTS Band", ...rows.map((r) => r.ielts)]].map((row, i) => h("tr", {}, row.map((c, j) => h(j === 0 || i === 0 ? "th" : "td", {}, c)))))));
   }
   function attendanceGrid() {
     const all = counted(), groups = new Map();
@@ -184,7 +184,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
     if (!all.length) return h("p", { class: "note" }, "No classes marked yet.");
     return h("div", { id: "attendance" }, [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([no, list]) => h("div", { class: "attblock" }, h("div", { class: "note" }, no ? `RC${no}` : "No cycle yet"),
       h("div", { class: "attgrid" }, Array.from({ length: Math.max(10, ...list.map((x) => x.seq)) }, (_, i) => { const x = list.find((y) => y.seq === i + 1);
-        return x ? h("button", { type: "button", class: "attcell " + (x.s.attendance[sc] === "Absent" ? "warn" : "ok"), title: STATUS_LABEL[x.s.attendance[sc]]?.[0] || "", onclick: () => { tab = "rc" + (no || ""); render(x.s.id); } }, h("b", {}, i + 1), h("span", {}, dm(x.s.date)), h("em", {}, x.s.attendance[sc] === "Absent" ? "ABSENT" : "PRESENT"))
+        return x ? h("button", { type: "button", class: "attcell " + (x.s.attendance[sc] === "Absent" ? "warn" : "ok"), title: STATUS_LABEL[x.s.attendance[sc]]?.[0] || "", onclick: () => { tab = "rc" + (no || ""); render(x.s.id); } }, h("b", {}, i + 1), h("span", {}, dm(x.s.date)), h("em", {}, x.s.attendance[sc] === "Absent" ? "Absent" : "Present"))
           : h("div", { class: "attcell empty" }, h("b", {}, i + 1)); })))));
   }
   // Mục tiêu học tập (admin nhập ở form học viên) và ghi chú của giáo viên (giáo viên và admin sửa được, học viên và agency chỉ xem)
@@ -198,7 +198,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
       e.target.disabled = false; } }, "Save notes");
     return h("div", { class: "pillrow", style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:14px;align-items:start" },
       h("div", { class: "kv", id: "goalBox", style: "display:block" }, h("span", { class: "k" }, "Learning goal"), h("p", { style: "margin:4px 0 0;font-weight:700" }, st.targetScore || "No goal set yet"), st.objectives ? h("p", { class: "note", style: "white-space:pre-wrap;margin:6px 0 0" }, st.objectives) : null),
-      h("div", { class: "dossier-note-box", id: "noteBox" }, h("span", { class: "k", style: "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary)" }, "Teacher's notes"),
+      h("div", { class: "dossier-note-box", id: "noteBox" }, h("span", { class: "k", style: "font-size:12px;font-weight:600;color:var(--text-secondary)" }, "Teacher's notes"),
         canNote ? [ta, h("div", { class: "row", style: "margin-top:8px" }, msg, save)] : h("p", { id: "noteRead", style: "white-space:pre-wrap;margin:6px 0 0" }, st.teacherNotes || "No notes yet.")));
   }
   // Class materials: shown to everyone who opens the report; the admin and the student's teacher can change them
@@ -226,7 +226,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
         h("div", { class: "lp-box lp-chart" }, renderProgress(evs().filter((e) => e.status === "Approved" || !e.status), spec()))),
       editNo != null ? evalForm(editNo) : null,
       goalsAndNotes(st), classMaterials(st),
-      h("h4", {}, "Comparison Table"), comparison(),
+      h("h4", {}, "Comparison table"), comparison(),
       h("h4", {}, `Attendance (${counted().length} counted classes)`), attendanceGrid());
   }
   function rcTab(no) {

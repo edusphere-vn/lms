@@ -6,7 +6,7 @@ import { evalId, kindOf } from "./eval-core.js";
 import { rowsOf } from "./data.js";
 import { isDemo } from "./demo-core.js";
 import { isOngoing, isOverdueOngoing } from "./package-core.js";
-import { h, dmy, dm, iso, pill } from "./dom.js";
+import { h, dmy, dm, iso, pill, plural } from "./dom.js";
 import { requestOpen } from "./dossiers-admin.js";
 
 
@@ -30,14 +30,14 @@ export async function renderDashboard(main, { db, alive = () => true, go = () =>
   const reach = (seq) => [...new Map(recent.docs.flatMap((d) => Object.entries(d.data().rc || {}).filter(([, r]) => r.seq === seq).map(([sc, r]) => [`${sc}|${r.no}`, { sc, no: r.no }]))).values()];
   const done10 = reach(10).filter((x) => !hasEval.has(`${x.sc}|${x.no}`)), near9 = reach(9).filter((x) => !hasEval.has(`${x.sc}|${x.no}`) && !done10.some((y) => y.sc === x.sc));
 
-  const kpi = (label, val, sub, badge, kind = "indigo") => h("div", { class: "kpi-card" }, h("div", { class: "kpi-top", style: "display:flex;justify-content:space-between;align-items:center" }, h("span", { class: "kpi-label" }, label), pill(badge, kind)), h("div", { class: "kpi-val", style: "font-size:28px;font-weight:800" }, val), h("div", { class: "kpi-sub note" }, sub));
+  const kpi = (label, val, sub, warn) => h("div", { class: "kpi-card" + (warn && val ? " kpi-warn" : "") }, h("span", { class: "kpi-label" }, label), h("div", { class: "kpi-val" }, val), h("div", { class: "kpi-sub note" }, sub));
   const link = (sc) => h("a", { class: "link-entity", href: "#", onclick: (e) => { e.preventDefault(); requestOpen(sc); go("dossiers"); } }, students[sc] || sc);
   const todo = [
     ...done10.map((x) => ({ tone: "emerald", node: [link(x.sc), ` finished 10 classes of cycle ${x.no}; waiting for the teacher's test`], act: ["Open report", () => { requestOpen(x.sc); go("dossiers"); }] })),
     ...near9.map((x) => ({ tone: "amber", node: [link(x.sc), ` has done 9 of 10 classes in cycle ${x.no}; test is next`], act: ["Open report", () => { requestOpen(x.sc); go("dossiers"); }] })),
     unreported ? { tone: "rose", node: [h("strong", {}, unreported), " past classes this month are not marked yet"], act: ["See classes", () => go("sessions")] } : null,
     makeups ? { tone: "amber", node: [h("strong", {}, makeups), " cancelled classes this month have no make-up yet"], act: ["Open cycles & make-ups", () => go("schedule")] } : null,
-    overdueE ? { tone: "amber", node: [h("strong", {}, overdueE), " packages are past their end date but still On going (end or extend them)"], act: ["See students", () => go("students")] } : null,
+    overdueE ? { tone: "amber", node: [h("strong", {}, plural(overdueE, "package")), ` ${overdueE === 1 ? "is" : "are"} past the end date but still On going (end or extend ${overdueE === 1 ? "it" : "them"})`], act: ["See students", () => go("students")] } : null,
     { tone: "slate", node: ["This month's pay period ends ", h("strong", {}, dm(last))], act: ["Payroll", () => go("payroll")] },
   ].filter(Boolean);
   const evBox = h("div", { class: "action-list", id: "overviewPendingEvals" }), evBadge = h("span", {});
@@ -51,14 +51,14 @@ export async function renderDashboard(main, { db, alive = () => true, go = () =>
       : [h("p", { class: "note" }, "No tests waiting for approval.")]));
   };
   main.replaceChildren(
-    h("div", { class: "kpi-grid", id: "dashStats" }, kpi("Active students", activeS, `${activeT} teachers, ${activeE} running packages${demoS ? `, ${demoS} on trial` : ""}`, "1-on-1"), kpi("Classes today", todays.length, "Regular and make-up classes", dmy(today), "emerald"),
-      kpi("Cycles at 10 classes", done10.length, "Ready for the test", "Cycles"), kpi("Tests to approve", pending.length, "Approve to show them to students and agencies", "Waiting", "amber")),
+    h("div", { class: "kpi-grid", id: "dashStats" }, kpi("Active students", activeS, `${plural(activeT, "teacher")}, ${plural(activeE, "running package")}${demoS ? `, ${demoS} on trial` : ""}`), kpi("Classes today", todays.length, "Regular and make-up classes"),
+      kpi("Cycles at 10 classes", done10.length, "Ready for the test", true), kpi("Tests to approve", pending.length, "Approve to show them to students and agencies", true)),
     h("div", { class: "overview-split" },
-      h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "To do first"), h("p", { class: "card-subtitle" }, "Cycles near the test, unmarked classes and make-ups")), pill(`${todo.length} items`, "slate")),
+      h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "To do first"), h("p", { class: "card-subtitle" }, "Cycles near the test, unmarked classes and make-ups")), pill(plural(todo.length, "item"), "slate")),
         h("div", { class: "card-body" }, h("div", { class: "action-list", id: "overviewTodoList" }, todo.map((t) => h("div", { class: "action-item" }, h("div", {}, t.node), h("button", { class: "btn btn-soft btn-xs", type: "button", onclick: t.act[1] }, t.act[0])))))),
       h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "Tests waiting for approval"), h("p", { class: "card-subtitle" }, "Sent by teachers: approve so students and agencies can see them")), evBadge), h("div", { class: "card-body" }, evBox))),
     h("div", { class: "card", style: "margin-top:20px" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, `Classes today (${todays.length})`), h("span", { class: "note" }, `${counted} counted / ${sessions.length} classes this month`)),
       todays.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Time", "Teacher", "Student", "Status"].map((t) => h("th", {}, t)))),
-        h("tbody", {}, todays.map((s) => { const [l, c] = attendancePill(sessionStatus(s)); return h("tr", {}, h("td", {}, `${s.time || ""} (${s.minutes || 25}p)`), h("td", {}, teachers[s.teacherId] || s.teacherId || ""), h("td", {}, (s.scs || []).map((x) => students[x] || x).join(", ")), h("td", {}, pill(l, c))); })))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "No classes today."))));
+        h("tbody", {}, todays.map((s) => { const [l, c] = attendancePill(sessionStatus(s)); return h("tr", {}, h("td", {}, `${s.time || ""} · ${s.minutes || 25} min`), h("td", {}, teachers[s.teacherId] || s.teacherId || ""), h("td", {}, (s.scs || []).map((x) => students[x] || x).join(", ")), h("td", {}, pill(l, c))); })))) : h("div", { class: "card-body" }, h("p", { class: "note" }, "No classes today."))));
   paintEvals();
 }

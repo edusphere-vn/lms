@@ -26,34 +26,41 @@ const NS = "http://www.w3.org/2000/svg";
 const s = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c))); return el; };
 const fmtDate = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
 
-export function renderProgress(evaluations, spec) {
-  const pts = progressSeries(evaluations, spec), unit = spec.ielts ? "Band" : `out of ${spec.totalMax}`;
-  const wrap = h("section", { class: "card perf", id: "perfChart" }, h("div", { class: "perf-head" }, h("h3", {}, spec.ielts ? "Band score by test" : `Total score by test (${unit})`), h("span", { class: "note" }, "Each test ends a 10-class report cycle. Dashed lines are CEFR levels.")));
-  if (!pts.length) { wrap.append(h("p", { class: "note", "data-perf-empty": "" }, "The chart appears after the first test score is approved.")); return wrap; }
-  const max = spec.ielts ? 9 : spec.totalMax, totals = pts.map((p) => p.total);
-  const step = spec.ielts ? 1 : 10, lo = Math.max(0, Math.floor((Math.min(...totals) - step) / step) * step), hi = Math.min(max, Math.ceil((Math.max(...totals) + step) / step) * step);
-  const W = 640, H = 220, L = 34, R = 40, T = 14, B = 30, x = (i) => L + (pts.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (pts.length - 1)), y = (v) => T + ((hi - v) / (hi - lo || 1)) * (H - T - B);
-  const tip = h("div", { class: "perf-tip", hidden: true });
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "perf-svg", role: "img", "aria-label": `${spec.ielts ? "Band" : "Total"} score by test: ` + pts.map((p) => `${p.kind} ${p.total}`).join(", ") },
-    levelLines(spec, lo, hi).map((l) => [s("line", { x1: L, x2: W - R, y1: y(l.value), y2: y(l.value), class: "perf-grid" }), s("text", { x: W - R + 6, y: y(l.value) + 4, class: "perf-lvl" }, l.level)]),
-    [lo, hi].map((v) => s("text", { x: L - 6, y: y(v) + 4, class: "perf-axis", "text-anchor": "end" }, v)),
-    s("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, class: "perf-base" }),
-    s("polyline", { points: pts.map((p, i) => `${x(i)},${y(p.total)}`).join(" "), class: "perf-line" }),
-    pts.map((p, i) => s("text", { x: x(i), y: H - 10, class: "perf-axis", "text-anchor": "middle" }, p.kind)),
-    s("text", { x: x(pts.length - 1), y: y(pts[pts.length - 1].total) - 12, class: "perf-last", "text-anchor": "middle" }, `${pts[pts.length - 1].total}${pts[pts.length - 1].level ? " · " + pts[pts.length - 1].level : ""}`),
-    pts.map((p, i) => { const g = s("g", { class: "perf-pt", tabindex: "0", "data-point": p.kind }, s("circle", { cx: x(i), cy: y(p.total), r: 14, class: "perf-hit" }), s("circle", { cx: x(i), cy: y(p.total), r: 5, class: "perf-dot" }));
-      const show = () => { tip.hidden = false; tip.replaceChildren(h("span", {}, `${p.kind} · ${fmtDate(p.date)}`), h("b", {}, `${p.total}${spec.ielts ? "" : "/" + max}${p.level ? " · " + p.level : ""}`)); tip.style.left = `${(x(i) / W) * 100}%`; tip.style.top = `${(y(p.total) / H) * 100}%`; };
-      g.addEventListener("mouseenter", show); g.addEventListener("focus", show); g.addEventListener("mouseleave", () => { tip.hidden = true; }); g.addEventListener("blur", () => { tip.hidden = true; });
-      return g; }));
-  wrap.append(h("div", { class: "perf-plot" }, svg, tip));
-  const gains = skillGains(pts, spec);
-  if (gains.length) {
-    const top = spec.max || 20;
-    wrap.append(h("div", { class: "perf-skills", id: "perfSkills" }, h("h4", {}, `Skills (out of ${top}): ${pts[0].kind} → ${pts[pts.length - 1].kind}`),
-      gains.map((g) => h("div", { class: "perf-skill", "data-skill": g.skill }, h("span", { class: "perf-skill-name" }, g.skill),
-        h("span", { class: "perf-bar" }, h("span", { class: "perf-from", style: `width:${(Math.min(g.from, g.to) / top) * 100}%` }), h("span", { class: g.to >= g.from ? "perf-gain" : "perf-drop", style: `width:${(Math.abs(g.to - g.from) / top) * 100}%` })),
-        h("span", { class: "perf-skill-val mono" }, `${g.from} → `, h("b", {}, g.to)))),
-      h("div", { class: "perf-legend note" }, h("span", {}, h("i", { class: "perf-from" }), pts[0].kind), h("span", {}, h("i", { class: "perf-gain" }), "Gain"))));
-  }
+export function renderProgress(evaluations, spec, { title } = {}) {
+  const pts = progressSeries(evaluations, spec), max = spec.ielts ? 9 : spec.totalMax;
+  const wrap = h("section", { class: "perf", id: "perfChart" }, h("div", { class: "perf-head" },
+    h("h4", {}, title || (spec.ielts ? "Band score by test" : `Total score by test (out of ${spec.totalMax})`)),
+    h("span", { class: "perf-key note" }, h("i", { class: "perf-key-line" }), "Score", h("i", { class: "perf-key-dash" }), "CEFR level")));
+  if (!pts.length) { wrap.append(h("p", { class: "note perf-empty", "data-perf-empty": "" }, "The chart appears after the first test score is approved.")); return wrap; }
+  const totals = pts.map((p) => p.total), step = spec.ielts ? 1 : 10;
+  const lo = Math.max(0, Math.floor((Math.min(...totals) - step / 2) / step) * step), hi = Math.min(max, Math.ceil((Math.max(...totals) + step / 2) / step) * step);
+  const ticks = []; for (let v = lo; v <= hi + 1e-9; v += step) ticks.push(+v.toFixed(1));
+  const tip = h("div", { class: "perf-tip", hidden: true }), plot = h("div", { class: "perf-plot" });
+  // Drawn at the real pixel width (no scaling), so text stays 11-12px whatever the column width.
+  const draw = (W, HH = 230) => {
+    if (!W) return;
+    const H = Math.max(200, Math.min(340, HH)), L = 30, R = 34, T = 22, B = 28, inner = W - L - R;
+    const x = (i) => L + (pts.length === 1 ? inner / 2 : (i * inner) / (pts.length - 1)), y = (v) => T + ((hi - v) / (hi - lo || 1)) * (H - T - B);
+    const last = pts[pts.length - 1], line = pts.map((p, i) => `${x(i)},${y(p.total)}`).join(" ");
+    const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "perf-svg", role: "img", "aria-label": `${spec.ielts ? "Band" : "Total"} score by test: ` + pts.map((p) => `${p.kind} ${p.total}`).join(", ") },
+      ticks.map((v) => [s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v === lo ? "perf-base" : "perf-grid" }), s("text", { x: L - 8, y: y(v) + 4, class: "perf-axis", "text-anchor": "end" }, v)]),
+      levelLines(spec, lo, hi).map((l) => [s("line", { x1: L, x2: W - R, y1: y(l.value), y2: y(l.value), class: "perf-lvl-line" }), s("text", { x: W - R + 6, y: y(l.value) + 4, class: "perf-lvl" }, l.level)]),
+      pts.length > 1 ? s("polygon", { points: `${x(0)},${y(lo)} ${line} ${x(pts.length - 1)},${y(lo)}`, class: "perf-area" }) : null,
+      s("polyline", { points: line, class: "perf-line" }),
+      pts.map((p, i) => s("text", { x: x(i), y: H - 8, class: "perf-axis", "text-anchor": pts.length > 1 && i === 0 ? "start" : pts.length > 1 && i === pts.length - 1 ? "end" : "middle" }, p.kind)),
+      s("text", { x: x(pts.length - 1), y: y(last.total) - 12, class: "perf-last", "text-anchor": pts.length > 1 ? "end" : "middle" }, `${last.total}${last.level ? " · " + last.level : ""}`),
+      pts.map((p, i) => { const g = s("g", { class: "perf-pt", tabindex: "0", "data-point": p.kind }, s("circle", { cx: x(i), cy: y(p.total), r: 14, class: "perf-hit" }), s("circle", { cx: x(i), cy: y(p.total), r: 4.5, class: "perf-dot" }));
+        const show = () => { tip.hidden = false; tip.replaceChildren(h("span", {}, `${p.kind}${p.date ? " · " + fmtDate(p.date) : ""}`), h("b", {}, `${p.total}${spec.ielts ? "" : "/" + max}${p.level ? " · " + p.level : ""}`)); tip.style.left = `${x(i)}px`; tip.style.top = `${y(p.total)}px`; };
+        g.addEventListener("mouseenter", show); g.addEventListener("focus", show); g.addEventListener("mouseleave", () => { tip.hidden = true; }); g.addEventListener("blur", () => { tip.hidden = true; });
+        return g; }));
+    plot.replaceChildren(svg, tip);
+  };
+  let lastW = 0, lastH = 0;
+  // The svg is absolutely placed (see .perf-svg), so the plot box takes the height of its card row and the chart fills it.
+  const fit = () => { const w = Math.floor(plot.clientWidth), hh = Math.floor(plot.clientHeight); if (w && (w !== lastW || hh !== lastH)) { lastW = w; lastH = hh; draw(w, hh || 230); } };
+  if (typeof ResizeObserver === "function") new ResizeObserver(fit).observe(plot);
+  draw(560);   // first paint before layout; redrawn at the real width as soon as it is known
+  queueMicrotask(fit);
+  wrap.append(plot);
   return wrap;
 }

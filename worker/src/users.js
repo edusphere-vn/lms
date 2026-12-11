@@ -19,8 +19,11 @@ export async function createUser(env, b) {
   if (b.role === "agency")  { if (!b.agencyId) throw new HttpError(400, "Thiếu agencyId"); claims.agencyId = String(b.agencyId); }
   const created = await google(env, `${IDP(env)}/accounts`, "POST", {
     email: `${username}@${AUTH_DOMAIN}`, password: b.password, displayName: b.displayName || username,
-    emailVerified: true, customAttributes: JSON.stringify(claims),
+    emailVerified: true,
   });
+  // accounts (sign-up) ignores customAttributes, so the role claims are set in a second call.
+  // Without them the first login reached the portal with no claims ("missing claim") until an admin reset.
+  await google(env, `${IDP(env)}/accounts:update`, "POST", { localId: created.localId, customAttributes: JSON.stringify(claims) });
   await writeUserDoc(env, created.localId, { username, displayName: b.displayName || username, mustChangePassword: true, ...claims });
   return { uid: created.localId, username };
 }

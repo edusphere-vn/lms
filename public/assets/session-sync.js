@@ -1,7 +1,7 @@
 // Đồng bộ lưới lịch tuần -> buổi học có ngày cụ thể, CHỈ GHI PHẦN THAY ĐỔI (tạo buổi mới, sửa buổi đổi giờ, xóa buổi không còn trên lưới).
 // Buổi đã qua, đã điểm danh/báo cáo/chốt lương, hoặc không do lưới tạo ra (học bù, demo, nhập báo cáo cũ) không bao giờ bị ghi lại.
 // Ba cách chạy: (1) tự động cho một giáo viên ngay sau khi lưới của người đó được lưu, (2) mỗi ngày một lần khi admin mở trang,
-// (3) bấm tay trong hộp thoại "Đồng bộ buổi học từ lịch". Cửa sổ mặc định: hôm nay + 13 ngày.
+// (3) bấm tay trong hộp thoại "Sync classes from the grid". Cửa sổ mặc định: hôm nay + 13 ngày.
 import { collection, getDocs, getDoc, doc, query, where, setDoc } from "./firebase.js";
 import { rowsOf, writeInBatches } from "./data.js";
 import { generateSessions, diffSessions } from "./session-gen-core.js";

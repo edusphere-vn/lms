@@ -1,0 +1,10 @@
+# Static site Worker "lms" (public/ served as assets). Workers Builds runs "npx wrangler deploy"
+# on main and "npx wrangler preview" on other branches; the preview command needs "previews" below
+# (empty = same as production). Kept as TOML on purpose: a root wrangler.json/jsonc would be picked
+# up by wrangler inside worker/ too and shadow worker/wrangler.toml (the API Worker).
+name = "lms"
+compatibility_date = "2026-11-01"
+previews = { }
+
+[assets]
+directory = "./public"

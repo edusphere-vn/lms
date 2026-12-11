@@ -1,6 +1,9 @@
 name = "edusphere-lms-api"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
+# Pull-request Previews (npx wrangler preview in Workers Builds). Empty = preview runs without production
+# bindings and secrets, so it only proves the build; the real API is the production deploy from main.
+previews = { }
 
 [vars]
 PROJECT_ID = "esvn-lms"
@@ -11,3 +14,9 @@ ALLOWED_ORIGINS = "https://lms.edusphere.vn,https://lms.eduspherevn.workers.dev"
 
 # Bi mat (KHONG ghi vao file nay): npx wrangler secret put FIREBASE_SERVICE_ACCOUNT
 # -> dan toan bo noi dung file JSON khoa service account.
+
+# Class photos (proof of attendance). Create the bucket once in Cloudflare: R2 > Create bucket > edusphere-class-photos.
+# Then add a lifecycle rule on that bucket: prefix "proof/", delete objects after 365 days.
+[[r2_buckets]]
+binding = "PROOFS"
+bucket_name = "edusphere-class-photos"

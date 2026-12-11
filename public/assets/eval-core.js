@@ -4,7 +4,7 @@ import { COURSES, RUBRICS } from "./defaults.js";
 export const ESL_CRITERIA = ["Speaking", "Listening", "Pronunciation", "Vocabulary", "Grammar"];
 // Khoảng điểm của từng tiêu chí (/20) quy ra CEFR, lấy từ bảng ở cuối mỗi RC trong file gốc
 export const CEFR_CRITERION_RANGES = [["A0", 0, 4], ["A1", 5, 8], ["A2", 9, 11], ["B1", 12, 14], ["B2", 15, 16], ["C1", 17, 18], ["C2", 19, 20]];
-export const EVAL_STATUS = { Draft: ["Nháp", "info"], Submitted: ["Chờ duyệt", "warn"], Approved: ["Đã duyệt", "ok"] };
+export const EVAL_STATUS = { Draft: ["Draft", "info"], Submitted: ["Waiting for approval", "warn"], Approved: ["Approved", "ok"] };
 
 export const kindOf = (no) => (no === 0 ? "Entrance" : `Exam ${no}`);
 export const evalId = (sc, no) => `${sc}_${no}`;
@@ -37,9 +37,9 @@ export function validateScores(spec, scores) {
   for (const k of spec.criteria) {
     const v = num(scores[k]);
     if (v == null) continue;
-    if (Number.isNaN(v) || v < 0 || v > spec.max) errs.push(`${k}: điểm từ 0 đến ${spec.max}`);
-    else if (spec.ielts && Math.round(v * 2) !== v * 2) errs.push(`${k}: điểm theo bước 0.5`);
-    else if (!spec.ielts && !Number.isInteger(v)) errs.push(`${k}: điểm nguyên`);
+    if (Number.isNaN(v) || v < 0 || v > spec.max) errs.push(`${k}: score from 0 to ${spec.max}`);
+    else if (spec.ielts && Math.round(v * 2) !== v * 2) errs.push(`${k}: use steps of 0.5`);
+    else if (!spec.ielts && !Number.isInteger(v)) errs.push(`${k}: whole numbers only`);
   }
   return errs;
 }

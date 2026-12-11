@@ -7,7 +7,7 @@ export const debtOf = (r) => Math.max(0, n(r?.totalFee) - paidOf(r));
 // paid: đã đóng đủ (hoàn thành), partial: đóng một phần, pending: chưa đóng đợt nào
 export function statusOf(r) { const total = n(r?.totalFee), paid = paidOf(r); if (total > 0 && paid >= total) return "paid"; return paid > 0 ? "partial" : "pending"; }
 export const isOverdue = (r, today) => !!r?.dueDate && debtOf(r) > 0 && r.dueDate < today;
-export const STATUS_TEXT = { paid: "Đã hoàn thành", partial: "Đóng một phần", pending: "Chưa đóng" };
+export const STATUS_TEXT = { paid: "Paid in full", partial: "Partly paid", pending: "Not paid" };
 export const STATUS_PILL = { paid: "emerald", partial: "amber", pending: "rose" };   // màu nhãn trạng thái học phí
 export const lastPayment = (r) => (r?.installments || []).map((i) => i.date || "").filter(Boolean).sort().pop() || "";
 export const rateOf = (agency) => { const p = Number(agency?.commissionRate); return Number.isFinite(p) && agency?.commissionRate !== "" && agency?.commissionRate != null && p >= 0 && p <= 100 ? p : DEFAULT_COMMISSION; };
@@ -22,7 +22,7 @@ export function totalsOf(records, ratePct = DEFAULT_COMMISSION) {
 // Kiểm tra dữ liệu admin nhập, trả về danh sách lỗi (rỗng nếu hợp lệ)
 export function validateTuition(r) {
   const errs = [];
-  if (!(n(r.totalFee) > 0)) errs.push("Tổng học phí phải lớn hơn 0.");
-  (r.installments || []).forEach((i, k) => { if (!(n(i.amount) > 0)) errs.push(`Đợt ${k + 1}: số tiền phải lớn hơn 0.`); if (!i.date) errs.push(`Đợt ${k + 1}: chọn ngày đóng.`); });
+  if (!(n(r.totalFee) > 0)) errs.push("Total fee must be more than 0.");
+  (r.installments || []).forEach((i, k) => { if (!(n(i.amount) > 0)) errs.push(`Payment ${k + 1}: amount must be more than 0.`); if (!i.date) errs.push(`Payment ${k + 1}: choose the date.`); });
   return errs;
 }

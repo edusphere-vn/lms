@@ -35,20 +35,20 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
   const roleCard = identity.name ? h("div", { class: "sidebar-role-card" }, h("div", { class: "role-avatar" }, initials(identity.name)),
     h("div", { style: "min-width:0" }, h("div", { class: "role-name", style: "font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, identity.name),
       h("div", { class: identity.subMono ? "role-sub mono" : "role-sub" }, identity.sub || ""))) : null;
-  const signOut = h("button", { class: "btn btn-secondary btn-xs", id: "out", type: "button", onclick: onSignOut }, "Đăng xuất");
+  const signOut = h("button", { class: "btn btn-secondary btn-xs", id: "out", type: "button", onclick: onSignOut }, "Sign out");
   const footer = footerNote
     ? h("div", { class: "sidebar-footer sidebar-footer-note" }, h("span", { class: "live-dot" }), h("span", { style: "flex:1" }, footerNote), signOut)
     : h("div", { class: "sidebar-footer" }, h("div", { class: "role-switch-header" }, h("span", {}, identity.who || ""), h("span", { class: "mono", style: "color:var(--emerald)" }, "● Live")), signOut);
-  const sidebar = h("aside", { class: "sidebar", "aria-label": "Điều hướng chính" },
+  const sidebar = h("aside", { class: "sidebar", "aria-label": "Main menu" },
     h("div", { class: "sidebar-brand" }, h("a", { class: "brand-lockup", href: "#", onclick: (e) => { e.preventDefault(); show(initial || items[0].key); } }, h("div", { class: "brand-mark" }, "E"), h("div", {}, h("span", { class: "brand-name" }, "Edusphere"), h("span", { class: "brand-sub" }, brandSub))),
-      h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Đóng menu", onclick: () => toggle(false) }, "✕")),
+      h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Close menu", onclick: () => toggle(false) }, "✕")),
     roleCard,
     h("nav", { class: "sidebar-nav", id: "appNav" }, groups.map((g) => [g.label ? h("div", { class: "nav-group-label" }, g.label) : null, g.items.filter((i) => !i.hidden).map((i) => navBtn(i, g.sub))])),
     footer);
   const host = h("main", { class: "main-content", id: "main" });
   const right = h("div", { class: "topbar-right", id: "topRight" });
   const wrapper = h("div", { class: "main-wrapper" },
-    h("header", { class: "topbar" }, h("div", { class: "topbar-inner" }, h("div", { class: "topbar-left" }, h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Mở menu", onclick: () => toggle(true) }, "☰"), h("div", { style: "min-width:0" }, h("div", { class: "breadcrumb" }, crumbRoot, h("span", {}, "/"), crumbPage), title)), right), banner || null), host);
+    h("header", { class: "topbar" }, h("div", { class: "topbar-inner" }, h("div", { class: "topbar-left" }, h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Open menu", onclick: () => toggle(true) }, "☰"), h("div", { style: "min-width:0" }, h("div", { class: "breadcrumb" }, crumbRoot, h("span", {}, "/"), crumbPage), title)), right), banner || null), host);
   root.replaceChildren(h("div", { class: "app-shell" }, backdrop, sidebar, wrapper));
   if (hero) host.append(hero);   // thanh thông tin cố định đầu trang (vd. thẻ học viên)
   for (const i of items) { pages[i.key] = h("section", { class: "view-section", "data-page": i.key, id: "view-" + i.key }); host.append(pages[i.key]); }
@@ -56,9 +56,9 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
   function toggle(open) { sidebar.classList.toggle("open", open); backdrop.classList.toggle("open", open); }
   function setBadge(key, value) { badges[key] = value; const el = sidebar.querySelector(`[data-badge="${key}"]`); if (el) { el.textContent = value ?? ""; el.hidden = value == null || value === "" || value === 0; } }
   async function paint(key) {
-    const item = byKey[key], el = pages[key], my = (seq[key] = (seq[key] || 0) + 1), loading = h("p", { class: "note", "data-loading": "" }, "Đang tải...");
+    const item = byKey[key], el = pages[key], my = (seq[key] = (seq[key] || 0) + 1), loading = h("p", { class: "note", "data-loading": "" }, "Loading...");
     el.replaceChildren(loading);
-    try { await item.render(el, api, () => my === seq[key]); if (my === seq[key]) loading.remove(); } catch (e) { if (my === seq[key]) el.replaceChildren(h("p", { class: "msg err" }, "Không tải được: " + (e.code || e.message))); console.error(e); }
+    try { await item.render(el, api, () => my === seq[key]); if (my === seq[key]) loading.remove(); } catch (e) { if (my === seq[key]) el.replaceChildren(h("p", { class: "msg err" }, "Could not load: " + (e.code || e.message))); console.error(e); }
   }
   async function show(key) {
     if (!byKey[key]) key = initial || items[0].key;
@@ -84,6 +84,6 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
 
 // Ô "Hôm nay: CN, 29/11/2026" ở góc phải thanh trên (như file mẫu)
 export function todayChip() {
-  const d = new Date(), wd = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][d.getDay()];
-  return h("span", { class: "pill pill-slate mono today-chip" }, `Hôm nay: ${wd}, ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`);
+  const d = new Date(), wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()], mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
+  return h("span", { class: "pill pill-slate mono today-chip" }, `Today: ${wd}, ${mon} ${d.getDate()}, ${d.getFullYear()}`);
 }

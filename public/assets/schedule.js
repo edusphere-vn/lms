@@ -16,7 +16,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const [tSnap, sSnap, eSnap, schSnap] = await Promise.all(["teachers", "students", "enrollments", "schedule"].map((c) => getDocs(collection(db, c))));
   if (!alive()) return;
   const teachers = namesOf(tSnap).sort((a, b) => a.name.localeCompare(b.name));
-  if (!teachers.length) { main.append(h("div", { class: "wrap empty" }, "Chưa có giáo viên. Hãy thêm giáo viên trước ở tab Giáo viên.")); return; }
+  if (!teachers.length) { main.append(h("div", { class: "wrap empty" }, "No teachers yet. Add teachers first under Lists → Teachers.")); return; }
   const sched = {}; for (const t of teachers) sched[t.id] = {};
   for (const d of schSnap.docs) if (sched[d.id]) sched[d.id] = d.data().cells || {};
   // Mau o theo khoa hoc cua hoc vien (khop theo ten, bo dau): IELTS hong, con lai xanh.
@@ -33,30 +33,30 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const status = h("span", { class: "note", id: "gridStatus" }, "");
   const tabs = h("div", { class: "gtabs" });
   const table = h("table", { class: "grid" });
-  const wrapper = h("div", { class: "gridwrap", tabindex: "0", id: "gridwrap", "aria-label": "Lưới lịch" }, table);
+  const wrapper = h("div", { class: "gridwrap", tabindex: "0", id: "gridwrap", "aria-label": "Schedule grid" }, table);
   const datalist = h("datalist", { id: "stuNames" }, [...new Set(rowsOf(sSnap).map((s) => s.fullName).filter(Boolean))].sort().map((n) => h("option", { value: n })));
   const btn = (label, fn, id) => h("button", { class: "btn btn-secondary btn-xs", id, type: "button", onclick: () => { fn(); wrapper.focus(); } }, label);
   const toolbar = h("div", { class: "toolbar-row gtool", style: "padding:12px 16px;margin:0;border-bottom:1px solid var(--border-color);background:var(--bg-canvas)" },
-    h("div", { class: "filter-group" }, btn("Hoàn tác", () => undoStep(), "gUndo"), btn("Làm lại", () => redoStep(), "gRedo"),
-      h("span", { class: "note", style: "margin-left:6px" }, "Đặt màu vùng chọn:"),
-      btn("Tự động", () => setKind(undefined), "kAuto"), btn("Không rảnh", () => setKind("na"), "kNa"), btn("Giữ chỗ", () => setKind("res"), "kRes")), status);
+    h("div", { class: "filter-group" }, btn("Undo", () => undoStep(), "gUndo"), btn("Redo", () => redoStep(), "gRedo"),
+      h("span", { class: "note", style: "margin-left:6px" }, "Mark selection:"),
+      btn("Auto", () => setKind(undefined), "kAuto"), btn("Not available", () => setKind("na"), "kNa"), btn("Reserved", () => setKind("res"), "kRes")), status);
   const actions = dlg ? h("div", { class: "actions" },
-    h("button", { class: "btn btn-secondary", id: "skdImportBtn", type: "button", onclick: () => openScheduleImport({ db, h, dlg, reload }) }, "Nhập lịch từ Excel"),
-    h("button", { class: "btn btn-secondary", id: "rcBtn", type: "button", onclick: () => openRcTools({ db, h, dlg }) }, "RC và học bù"),
-    h("button", { class: "btn btn-primary", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "✓ Đồng bộ buổi học từ lịch")) : null;
+    h("button", { class: "btn btn-secondary", id: "skdImportBtn", type: "button", onclick: () => openScheduleImport({ db, h, dlg, reload }) }, "Import from Excel"),
+    h("button", { class: "btn btn-secondary", id: "rcBtn", type: "button", onclick: () => openRcTools({ db, h, dlg }) }, "Cycles & make-ups"),
+    h("button", { class: "btn btn-primary", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "✓ Create classes from schedule")) : null;
   main.append(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, tabs), actions),
     h("div", { class: "card" }, toolbar,
       h("div", { style: "padding:10px 16px;border-bottom:1px solid var(--border-color);display:flex;gap:8px;align-items:center;flex-wrap:wrap", class: "note" },
-        h("span", {}, "Lịch lặp hằng tuần, giờ Việt Nam. Màu ô:"), h("span", { class: "pill pill-blue" }, "Chính khóa ESL"), h("span", { class: "pill pill-rose" }, "IELTS"), h("span", { class: "pill pill-rose", style: "background:#7f1d1d;color:#fff;border-color:#7f1d1d" }, "Không rảnh"), h("span", { class: "pill pill-amber" }, "Giữ chỗ")),
+        h("span", {}, "Repeats every week, Vietnam time. Cell colours:"), h("span", { class: "pill pill-blue" }, "ESL"), h("span", { class: "pill pill-rose" }, "IELTS"), h("span", { class: "pill pill-rose", style: "background:#7f1d1d;color:#fff;border-color:#7f1d1d" }, "Not available"), h("span", { class: "pill pill-amber" }, "Reserved")),
       wrapper), datalist,
-    h("p", { class: "note" }, "Cách dùng: bấm ô rồi gõ tên để sửa (Enter xuống dòng, Tab sang phải). Giữ Shift hoặc kéo chuột để chọn vùng. Ctrl+C/Ctrl+V sao chép được cả từ Google Sheets. Kéo chấm vuông ở góc vùng chọn để điền lặp. Delete để xóa, Ctrl+Z để hoàn tác. Nhiều học viên trong một ô (lớp nhóm): cách nhau bằng dấu phẩy. Ô viền đỏ = học viên bị xếp trùng giờ ở giáo viên khác."));
+    h("p", { class: "note" }, "How to use: click a cell and type a name (Enter moves down, Tab moves right). Hold Shift or drag to select. Ctrl+C / Ctrl+V works with Google Sheets too. Drag the small square at the corner to fill. Delete clears, Ctrl+Z undoes. Several students in one cell (group class): separate with commas. Red border = the student is booked at the same time with another teacher."));
 
   // ---------- luu ----------
   const flush = async (id) => {
     clearTimeout(timers[id]); delete timers[id];
-    status.textContent = "Đang lưu...";
-    try { await setDoc(doc(db, "schedule", id), { teacherId: id, cells: sched[id], updatedAt: Date.now() }); status.textContent = "Đã lưu"; syncSoon(id); }
-    catch (e) { status.textContent = "Không lưu được: " + (e.code || e.message); }
+    status.textContent = "Saving...";
+    try { await setDoc(doc(db, "schedule", id), { teacherId: id, cells: sched[id], updatedAt: Date.now() }); status.textContent = "Saved"; syncSoon(id); }
+    catch (e) { status.textContent = "Could not save: " + (e.code || e.message); }
   };
   // Sau khi lưới của một giáo viên được lưu (và ngừng sửa vài giây): đồng bộ buổi học của riêng giáo viên đó, chỉ ghi phần thay đổi.
   const students = rowsOf(sSnap, "sc"), syncTimers = {};
@@ -65,10 +65,10 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
     delete syncTimers[id];
     try {
       const plan = await planSync(db, { ...syncWindow(), teacherId: id, schedules: sched, students }), n = await applySync(db, plan);
-      if (n && tid === id) status.textContent = `Đã lưu · đồng bộ ${n} thay đổi buổi học (${plan.create.length} mới, ${plan.update.length} sửa, ${plan.remove.length} xóa)`;
-    } catch (e) { if (tid === id) status.textContent = "Đã lưu lưới, nhưng chưa đồng bộ được buổi học: " + (e.code || e.message); }
+      if (n && tid === id) status.textContent = `Saved · ${n} class changes synced (${plan.create.length} new, ${plan.update.length} changed, ${plan.remove.length} removed)`;
+    } catch (e) { if (tid === id) status.textContent = "Grid saved, but classes could not be synced: " + (e.code || e.message); }
   };
-  const saveSoon = () => { clearTimeout(timers[tid]); status.textContent = "Chưa lưu..."; const id = tid; timers[id] = setTimeout(() => flush(id), 600); };
+  const saveSoon = () => { clearTimeout(timers[tid]); status.textContent = "Not saved..."; const id = tid; timers[id] = setTimeout(() => flush(id), 600); };
   const mutate = (fn) => {
     const next = fn(cells()); if (next === cells()) return;
     (undo[tid] ||= []).push(JSON.stringify(cells())); if (undo[tid].length > 60) undo[tid].shift(); redo[tid] = [];
@@ -92,14 +92,14 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
       `${t.name} · ${G.countSlots(sched[t.id])}`)));
     const fillRc = fill?.dst;
     table.replaceChildren(
-      h("thead", {}, h("tr", {}, h("th", {}, "Giờ VN"), h("th", {}, "Giờ Phil"), G.DAYS.map((d) => h("th", {}, d)))),
+      h("thead", {}, h("tr", {}, h("th", {}, "VN time"), h("th", {}, "PH time"), G.DAYS.map((d) => h("th", {}, d)))),
       h("tbody", {}, Array.from({ length: G.ROWS }, (_, r) => h("tr", {},
         h("th", { class: "tm" }, G.rowTime(r)), h("th", { class: "tm" }, G.hhmm(G.START_MIN + r * G.STEP + 60)),
         Array.from({ length: G.COLS }, (_, c) => {
           const cell = G.getCell(cells(), r, c), k = G.cellKey(r, c), inSel = r >= rc.r0 && r <= rc.r1 && c >= rc.c0 && c <= rc.c1;
           const cls = ["cell", kindOf(cell), inSel ? "sel" : "", sel.f.r === r && sel.f.c === c ? "focus" : "", conflicts.has(k) ? "conflict" : "",
             fillRc && r >= fillRc.r0 && r <= fillRc.r1 && c >= fillRc.c0 && c <= fillRc.c1 ? "fillprev" : ""].filter(Boolean).join(" ");
-          const td = h("td", { class: cls, "data-r": r, "data-c": c, "data-key": k, title: conflicts.has(k) ? "Học viên này đang xếp trùng giờ với giáo viên khác" : null });
+          const td = h("td", { class: cls, "data-r": r, "data-c": c, "data-key": k, title: conflicts.has(k) ? "This student is booked at the same time with another teacher" : null });
           if (editing && editing.r === r && editing.c === c) {
             const input = h("input", { class: "cellinput", list: "stuNames", value: editing.text ?? cell?.t ?? "" });
             input.addEventListener("keydown", (e) => {

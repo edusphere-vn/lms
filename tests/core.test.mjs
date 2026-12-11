@@ -272,7 +272,7 @@ test("luong: 25p/50p, vang, huy, lop nhom, don gia rieng cua giao vien, ky thang
   assert.equal(r2[0].total, 320);                                   // 120 rieng + 200 chung
   assert.deepEqual(PY.monthRange("2026-02"), { from: "2026-02-01", to: "2026-02-28" });
   assert.deepEqual(PY.monthRange("2026-11"), { from: "2026-11-01", to: "2026-11-30" });
-  assert.ok(PY.payrollCsv(rows, "2026-11").includes("TỔNG"));
+  assert.ok(PY.payrollCsv(rows, "2026-11").includes("TOTAL"));
 });
 
 import * as RP from "../public/assets/report-core.js";
@@ -394,7 +394,7 @@ test("demo-core: tao buoi demo, chot dang ky thanh hoc vien chinh thuc", () => {
   const p = DM.enrollPlan({ student: st, courseId: "ESL_SP", teacherId: "T1", teacherName: "Jules", sessions: 40, startDate: "2026-12-07", now: 1 });
   assert.equal(p.student.stage, "enrolled"); assert.equal(p.student.status, "Active"); assert.equal(p.student.minutes, 50);
   assert.equal(p.enrollment.id, "ES9_2026-12-07"); assert.equal(p.enrollment.data.courseId, "ESL_SP"); assert.equal(p.enrollment.data.sessions, 40); assert.equal(p.enrollment.data.agencyId, "AG1");
-  assert.equal(DM.validateEnroll({ courseId: "", teacherId: "T1", startDate: "2026-12-07" }), "Chọn khóa học.");
+  assert.equal(DM.validateEnroll({ courseId: "", teacherId: "T1", startDate: "2026-12-07" }), "Choose a course.");
   assert.equal(DM.validateEnroll({ courseId: "A", teacherId: "T1", startDate: "2026-12-07" }), "");
 });
 
@@ -403,7 +403,7 @@ test("trang thai goi hoc: du lieu cu quy ve On Going / End / Hold / Cancelled", 
   assert.deepEqual(["Processing", "Active", "", undefined, "on going", "OnGoing"].map(PK.pkgStatus), Array(6).fill("OnGoing"));
   assert.deepEqual(["Done", "end", "END"].map(PK.pkgStatus), ["End", "End", "End"]);
   assert.equal(PK.pkgStatus("hold"), "Hold"); assert.equal(PK.pkgStatus("Canceled"), "Cancelled"); assert.equal(PK.pkgStatus("Lạ"), "Lạ");
-  assert.equal(PK.pkgLabel("Processing"), "Đang diễn ra (On Going)"); assert.equal(PK.pkgLabel("Done"), "Dừng (End)");
+  assert.equal(PK.pkgLabel("Processing"), "On going"); assert.equal(PK.pkgLabel("Done"), "Ended");
   assert.ok(PK.isOverdueOngoing({ status: "Processing", endDate: "2026-11-01" }, "2026-11-30"));
   assert.ok(!PK.isOverdueOngoing({ status: "End", endDate: "2026-11-01" }, "2026-11-30"));
   assert.equal(PK.studentStatusFrom(["End", "OnGoing"]), "Active"); assert.equal(PK.studentStatusFrom(["Done", "Hold"]), "Hold");
@@ -415,7 +415,7 @@ test("demo: doi lich (buoi cu thanh Huy, tro sang buoi moi) va huy demo", () => 
   const old = { id: "D1_2026-12-01_1900_demo", date: "2026-12-01", time: "19:00", minutes: 50, kind: "demo", attendance: {} };
   const r = DM.reschedulePlan({ student: st, old, date: "2026-12-03", time: "20:00", teacherId: "T2" });
   assert.equal(r.create.id, "D1_2026-12-03_2000_demo"); assert.equal(r.create.data.minutes, 50, "giu thoi luong buoi cu");
-  assert.deepEqual(r.cancelOld, { id: old.id, data: { "attendance.D1": "Cancelled", rescheduledTo: r.create.id, cancelReason: "Đổi lịch demo" } });
+  assert.deepEqual(r.cancelOld, { id: old.id, data: { "attendance.D1": "Cancelled", rescheduledTo: r.create.id, cancelReason: "Trial moved" } });
   assert.deepEqual([r.student.demoStatus, r.student.demoAt, r.student.demoSessionId], ["rescheduled", "2026-12-03 20:00", r.create.id]);
   assert.ok(DM.reschedulePlan({ student: st, old, date: "2026-12-01", time: "19:00", teacherId: "T2" }).error);
   assert.equal(DM.reschedulePlan({ student: st, old: { ...old, attendance: { D1: "Present" } }, date: "2026-12-03", time: "20:00", teacherId: "T2" }).cancelOld, null, "buoi da hoc khong bi huy");
@@ -428,3 +428,58 @@ test("demo: doi lich (buoi cu thanh Huy, tro sang buoi moi) va huy demo", () => 
   assert.deepEqual(g.sessions.map((x) => x.data.scs[0]), ["D2"], "demo da huy khong tao buoi tu luoi"); assert.equal(g.unresolved.length, 0);
 });
 
+
+// ---- Class report rules (Dec 2026): photo, order lock, pay only for complete reports ----
+import * as RR from "../public/assets/report-rules.js";
+import * as PC from "../public/assets/perf-chart.js";
+const cls = (o) => ({ id: o.id, teacherId: "T1", scs: ["S1"], date: "2026-12-15", time: "09:00", minutes: 50, attendance: {}, ...o });
+const done = { attendance: { S1: "Present" }, proof: { key: "proof/x/1.jpg" }, topic: "Unit 3", lesson: "Past tense", feedback: "Good" };
+test("report-rules: what is missing and when a report is complete", () => {
+  assert.deepEqual(RR.missingParts(cls({ id: "a" })), ["attendance"]);
+  assert.deepEqual(RR.missingParts(cls({ id: "a", attendance: { S1: "Present" } })), ["photo", "progress", "studied", "comment"]);
+  assert.deepEqual(RR.missingParts(cls({ id: "a", attendance: { S1: "Absent" } })), ["photo"]);
+  assert.deepEqual(RR.missingParts(cls({ id: "a", attendance: { S1: "Cancelled" } })), []);
+  assert.deepEqual(RR.missingParts(cls({ id: "a", kind: "demo", attendance: { S1: "Present" }, proof: { key: "k" } })), []);
+  assert.ok(RR.isComplete(cls({ id: "a", ...done })));
+  assert.deepEqual(RR.missingParts(cls({ id: "a", ...done, proof: { key: "k", invalid: true } })), ["photo"]);
+  assert.deepEqual(RR.missingParts(cls({ id: "a", scs: ["S1", "S2"], ...done })), ["attendance"]);   // group class: every student marked
+  assert.equal(RR.rulesFrom({}), RR.DEFAULT_RULES_FROM);
+  assert.equal(RR.rulesFrom({ report_rules_from: { value: "2027-01-01" } }), "2027-01-01");
+  assert.equal(RR.rulesFrom({ report_rules_from: { value: "junk" } }), RR.DEFAULT_RULES_FROM);
+});
+test("report-rules: next report opens only after the previous one, never before class starts", () => {
+  const now = new Date(2026, 11, 20, 12, 0).getTime(), from = "2026-12-14";
+  const a = cls({ id: "a", date: "2026-12-15" }), b = cls({ id: "b", date: "2026-12-17" }), c = cls({ id: "c", date: "2026-12-25" });
+  const other = cls({ id: "o", date: "2026-12-14", scs: ["S9"] }), old = cls({ id: "old", date: "2026-12-10" }), lockedPay = cls({ id: "l", date: "2026-12-14", locked: true });
+  const all = [a, b, c, other, old, lockedPay];
+  assert.equal(RR.lockOf(a, all, { now, from }), null);                    // first open report: other student / old / payroll-closed ones do not block
+  assert.equal(RR.lockOf(b, all, { now, from }).kind, "previous");
+  assert.equal(RR.lockOf(b, all, { now, from }).prev.id, "a");
+  assert.equal(RR.lockOf(c, all, { now, from }).kind, "future");
+  assert.equal(RR.lockOf(old, all, { now, from }), null);                  // before the rules start date: no lock
+  Object.assign(a, done);
+  assert.equal(RR.lockOf(b, all, { now, from }), null);
+  assert.equal(RR.lockOf(b, [a, b, cls({ id: "x", teacherId: "T2", date: "2026-12-16" })], { now, from }), null);   // another teacher's class does not block
+});
+test("payroll: incomplete reports are not paid; late reports are marked", () => {
+  const rates = PY.ratesFor({}, {});
+  const p1 = PY.sessionPay(cls({ id: "a", attendance: { S1: "Present" } }), rates, "2026-12-14");
+  assert.equal(p1.amount, 0); assert.equal(p1.due, 200); assert.deepEqual(p1.missing, ["photo", "progress", "studied", "comment"]);
+  assert.equal(PY.sessionPay(cls({ id: "a", ...done }), rates, "2026-12-14").amount, 200);
+  assert.equal(PY.sessionPay(cls({ id: "a", date: "2026-12-01", attendance: { S1: "Present" } }), rates, "2026-12-14").amount, 200);   // before the start date: old rule
+  const rows = PY.computePayroll({ sessions: [cls({ id: "a", date: "2026-12-20", ...done }), cls({ id: "b", date: "2026-12-21", attendance: { S1: "Absent" } }), cls({ id: "c", date: "2026-12-15", ...done })],
+    teachers: [{ id: "T1", name: "T" }], config: {}, rulesFrom: "2026-12-14", monthFrom: "2026-12-16" });
+  assert.equal(rows[0].total, 400); assert.equal(rows[0].incomplete, 1); assert.equal(rows[0].late, 1);
+  assert.equal(rows[0].lines.find((l) => l.id === "b").due, 50);
+});
+test("perf-chart: progress series and skill gains", () => {
+  const spec = EV.evalSpec("ESL_AD");
+  const evs = [{ rcNo: 2, scores: { Speaking: 14, Listening: 13, Pronunciation: 12, Vocabulary: 12, Grammar: 11 } }, { rcNo: 0, scores: { Speaking: 10, Listening: 10, Pronunciation: 10, Vocabulary: 9, Grammar: 9 } }, { rcNo: 1, scores: {} }];
+  const pts = PC.progressSeries(evs, spec);
+  assert.deepEqual(pts.map((p) => [p.no, p.kind, p.total]), [[0, "Entrance", 48], [2, "Exam 2", 62]]);
+  assert.ok(pts[0].level && pts[1].level);
+  assert.deepEqual(PC.skillGains(pts, spec)[0], { skill: "Speaking", from: 10, to: 14 });
+  assert.deepEqual(PC.skillGains(pts.slice(0, 1), spec), []);
+  assert.ok(PC.levelLines(spec, 0, 100).length >= 3);
+  assert.deepEqual(PC.progressSeries([{ rcNo: 0, scores: { Speaking: 10, Listening: 10, Pronunciation: 10, Vocabulary: 9, Grammar: 9 } }, { rcNo: 1, scores: { "Band Score": 5 } }], EV.evalSpec("IELTS_SP")).map((p) => p.no), [1]);   // other-scale score dropped
+});

@@ -38,7 +38,7 @@ export function planReport(rep, ctx) {
   for (const a of att) if (!usedA.has(a)) raw.push({ date: a.date, status: a.status, block: null, flags: counted(a.status) ? ["attendance_only"] : [] });
   const order = new Map(raw.map((x, i) => [x, i]));
   const dated = raw.filter((x) => x.date && (!ctx.minDate || x.date >= ctx.minDate));
-  const noDate = raw.filter((x) => !x.date).length; if (noDate) warnings.push(`${noDate} buổi không có ngày nên bỏ qua`);
+  const noDate = raw.filter((x) => !x.date).length; if (noDate) warnings.push(`${noDate} classes have no date and were skipped`);
   dated.sort((a, b) => a.date.localeCompare(b.date) || order.get(a) - order.get(b));
   let seq = 0; const writes = [], used = new Map(); let flagged = 0;
   const ownerTeacher = ctx.teacherIdFor(rep.teacher);
@@ -67,7 +67,7 @@ export function planReport(rep, ctx) {
     if (rcMatch) unmatched.delete(rcMatch.rc);
     evs.push({ path: `evaluations/${sc}_${rcNo}`, data: { sc, rcNo, kind: rcNo === 0 ? "Entrance" : `Exam ${rcNo}`, date: row.date, scores: row.scores, level: row.level || "", comments: rcMatch?.evaluation.comments || {}, teacherId: ownerTeacher || "", agencyId: ctx.agencyId || "", status: "Approved", source: "report-import" } });
   }
-  if (unmatched.size) warnings.push(`Đánh giá ở tab RC${[...unmatched].join(", RC")} không khớp bảng điểm General nên không nhập`);
+  if (unmatched.size) warnings.push(`Test scores on tab RC${[...unmatched].join(", RC")} do not match the General score table, so they were not imported`);
   rep.warnings.forEach((w) => warnings.push(w.msg));
   writes.push(...evs);
   const patch = { legacyReportUrl: rep.url || "", ...(rep.meetLink && !ctx.student?.meetLink ? { meetLink: rep.meetLink } : {}) };

@@ -26,10 +26,10 @@ export function latestEnrollment(enrollments) {
 }
 
 // Quyền (custom claims) trong token là nguồn mà luật Firestore đọc, nên cổng nào cũng kiểm tra trước khi tải dữ liệu.
-const CLAIM_LABEL = { teacher: "giáo viên", student: "học viên", agency: "agency" };
+const CLAIM_LABEL = { teacher: "teacher", student: "student", agency: "agency" };
 export async function requireClaim(user, role, key) {
   const claims = (await user.getIdTokenResult()).claims;
-  if (claims.role !== role || !claims[key]) throw new Error(`Tài khoản chưa có quyền ${CLAIM_LABEL[role] || role} (thiếu claim). Nhờ admin bấm Đặt lại mật khẩu.`);
+  if (claims.role !== role || !claims[key]) throw new Error(`This account has no ${CLAIM_LABEL[role] || role} access yet (missing claim). Ask the admin to click Reset password.`);
   return claims;
 }
 
@@ -37,6 +37,6 @@ export async function requireClaim(user, role, key) {
 export async function callApi(user, path, body, { refreshToken = false } = {}) {
   const res = await fetch(API_BASE + path, { method: "POST", headers: { authorization: `Bearer ${await user.getIdToken(refreshToken)}`, "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Lỗi ${res.status}`);
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
 }

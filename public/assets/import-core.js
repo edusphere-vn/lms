@@ -57,7 +57,7 @@ const COLS = { sc: "sc", agency: "agency", name: "name", course: "course", perio
 // Tim dong tieu de roi chuan hoa tung dong. existing = { teachers:[{id,name}], agencies:[{id,name}] } (co the bo trong)
 export function parseStudentList(rows, existing = {}) {
   const hi = rows.findIndex((r) => r.some((c) => normName(c) === "sc") && r.some((c) => normName(c) === "name"));
-  if (hi < 0) return { error: "Không tìm thấy dòng tiêu đề (cần có cột SC và Name).", records: [] };
+  if (hi < 0) return { error: "No header row found (needs SC and Name columns).", records: [] };
   const header = rows[hi].map((c) => normName(c)), idx = {};
   header.forEach((c, i) => { if (COLS[c] && idx[COLS[c]] == null) idx[COLS[c]] = i; });
   const extraStart = Math.max(...Object.values(idx)) + 1;
@@ -69,25 +69,25 @@ export function parseStudentList(rows, existing = {}) {
     if (!sc && !clean(g("course")) && !clean(g("start")) && !clean(g("teacher"))) { skipped++; return; }   // dong tong ket/rac cuoi sheet
     const flags = [], flag = (code, msg, level = "check") => flags.push({ code, msg, level });
     const status = STATUS_MAP[normName(g("status"))] || (clean(g("status")) ? clean(g("status")) : "");
-    if (status && !Object.values(STATUS_MAP).includes(status)) flag("status_odd", `Trạng thái lạ: ${status}`);
+    if (status && !Object.values(STATUS_MAP).includes(status)) flag("status_odd", `Unknown status: ${status}`);
     const kindRaw = normName(g("kind")), kind = kindRaw === "new" ? "New" : kindRaw === "extend" ? "Extend" : "";
     const paid = clean(g("paid")), paidNorm = normName(paid) === "paid" ? "Paid" : paid;
-    if (paid && paidNorm !== "Paid") flag("paid_odd", `Cột Paid có giá trị khác "Paid": ${paid}`, "info");
-    if (status === "Cancelled" && paidNorm === "Paid") flag("cancelled_paid", "Đã hủy nhưng đã Paid");
+    if (paid && paidNorm !== "Paid") flag("paid_odd", `Paid column is not "Paid": ${paid}`, "info");
+    if (status === "Cancelled" && paidNorm === "Paid") flag("cancelled_paid", "Cancelled but Paid");
     const courseRaw = clean(g("course")), cid = courseId(courseRaw);
-    if (!cid) flag("course_unknown", `Khóa học không nhận ra: ${courseRaw || "(trống)"}`);
+    if (!cid) flag("course_unknown", `Unknown course: ${courseRaw || "(empty)"}`);
     const startDate = parseDate(g("start")), endDate = parseDate(g("end"));
-    if (startDate && endDate && endDate < startDate) flag("end_before_start", "Ngày kết thúc sớm hơn ngày bắt đầu");
+    if (startDate && endDate && endDate < startDate) flag("end_before_start", "End date is before start date");
     const weeks = num(g("weeks")), sessions = num(g("sessions")), minutes = num(g("minutes"));
     const skdRaw = clean(g("skd")), skd = parseSkd(skdRaw);
-    if (skdRaw && !skd.days.length) flag("skd_unknown", `Không đọc được lịch tuần: ${skdRaw}`);
-    if (skd.flexible) flag("skd_flexible", "Lịch viết tắt MTWTF: coi là linh hoạt (cần xếp lại)", "info");
-    else if (skd.days.length && weeks && sessions && skd.days.length * weeks !== sessions) flag("skd_mismatch", `Lịch ${skd.days.length} buổi/tuần x ${weeks} tuần ≠ ${sessions} buổi`, "info");
-    if (!sc) flag("sc_missing", "Thiếu mã SC");
+    if (skdRaw && !skd.days.length) flag("skd_unknown", `Could not read the weekly schedule: ${skdRaw}`);
+    if (skd.flexible) flag("skd_flexible", "Short schedule MTWTF: treated as flexible (needs scheduling)", "info");
+    else if (skd.days.length && weeks && sessions && skd.days.length * weeks !== sessions) flag("skd_mismatch", `${skd.days.length} classes/week x ${weeks} weeks ≠ ${sessions} classes`, "info");
+    if (!sc) flag("sc_missing", "No SC code");
     else if (!seenSc.has(sc)) seenSc.set(sc, { row: hi + 2 + n, nameKey: normName(name) });
-    else if (seenSc.get(sc).nameKey !== normName(name)) flag("sc_name_conflict", `Mã SC này đã dùng cho học viên khác ở dòng ${seenSc.get(sc).row}`);
+    else if (seenSc.get(sc).nameKey !== normName(name)) flag("sc_name_conflict", `This SC code is used for another student on row ${seenSc.get(sc).row}`);
     const teacherName = clean(g("teacher"));
-    if (!teacherName) flag("teacher_missing", "Chưa có giáo viên", "info");
+    if (!teacherName) flag("teacher_missing", "No teacher", "info");
     let meetLink = "", note = "";
     for (let i = extraStart; i < r.length; i++) { const v = clean(r[i]); if (!v) continue; if (/^https?:\/\//i.test(v)) meetLink ||= v; else note += (note ? "; " : "") + v; }
     records.push({
@@ -100,7 +100,7 @@ export function parseStudentList(rows, existing = {}) {
   const sig = new Map();
   for (const r of records) {
     const k = [r.nameKey, r.courseId, r.normTeacher = normName(r.teacherName), r.startDate, r.endDate].join("|");
-    if (sig.has(k)) { r.dup = true; r.flags.push({ code: "dup_row", msg: `Trùng hệt dòng ${sig.get(k)} (bỏ qua mặc định)`, level: "check" }); } else sig.set(k, r.rowNo);
+    if (sig.has(k)) { r.dup = true; r.flags.push({ code: "dup_row", msg: `Same as row ${sig.get(k)} (skipped by default)`, level: "check" }); } else sig.set(k, r.rowNo);
   }
   // Giao vien: gop theo ten da chuan hoa, goi y giao vien san co gan nhat
   const exT = existing.teachers || [];
@@ -131,7 +131,7 @@ export function parseStudentList(rows, existing = {}) {
   // Cung ten nhung khac SC: co the la cung mot hoc vien (de admin quyet dinh gop hay khong)
   const byName = new Map();
   for (const r of records) if (r.sc && r.nameKey) (byName.get(r.nameKey) || byName.set(r.nameKey, new Set()).get(r.nameKey)).add(r.sc);
-  for (const r of records) if (byName.get(r.nameKey)?.size > 1) r.flags.push({ code: "same_name", msg: `Cùng tên với SC khác: ${[...byName.get(r.nameKey)].filter((x) => x !== r.sc).join(", ")}`, level: "info" });
+  for (const r of records) if (byName.get(r.nameKey)?.size > 1) r.flags.push({ code: "same_name", msg: `Same name as other SC: ${[...byName.get(r.nameKey)].filter((x) => x !== r.sc).join(", ")}`, level: "info" });
   return { records, skipped, teachers: [...teachers.values()], agencies: [...agencies.values()] };
 }
 

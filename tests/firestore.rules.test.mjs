@@ -36,6 +36,8 @@ const T = async (name, p) => { try { await p; pass++; } catch(e){ fail++; consol
 await T("teacher reads own session", assertSucceeds(getDoc(doc(t,"sessions/s1"))));
 await T("teacher cannot read others' session", assertFails(getDoc(doc(t,"sessions/s3"))));
 await T("teacher writes report fields", assertSucceeds(updateDoc(doc(t,"sessions/s1"), { feedback:"ok" })));
+await T("teacher cannot set class photo itself (only the Worker can)", assertFails(updateDoc(doc(t,"sessions/s1"), { proof:{ key:"proof/s1/1.jpg" } })));
+await T("admin can mark class photo not valid", assertSucceeds(updateDoc(doc(a,"sessions/s1"), { "proof.invalid":true })));
 await T("teacher cannot change date/teacher", assertFails(updateDoc(doc(t,"sessions/s1"), { teacherId:"T2" })));
 await T("teacher cannot edit locked session", assertFails(updateDoc(doc(t,"sessions/s2"), { feedback:"late" })));
 await T("admin cannot edit locked session", assertFails(updateDoc(doc(a,"sessions/s2"), { feedback:"late" })));

@@ -7,6 +7,7 @@ import { renderMaterials } from "./materials-view.js";
 import { renderReportPanel } from "./report-view.js";
 import { itemsFor } from "./class-materials-core.js";
 import { materialLinks } from "./class-materials.js";
+import { renderStudentHomework, loadStudentSubs, studentTodo } from "./homework.js";
 import { buildReport } from "./report-core.js";
 import { rcOf } from "./dossier.js";
 import { paidOf, debtOf, statusOf, isOverdue, STATUS_TEXT, STATUS_PILL } from "./tuition-core.js";
@@ -28,6 +29,7 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
   const ctx = { db, user, role: "student", students: { [sc]: { ...me, id: sc } }, sessions, courseOf, evaluations, teachers };
   const today = todayIso(), rep = buildReport({ sc, sessions, evaluations }), meet = safeUrl(me.meetLink), teacherList = Object.values(teachers).join(", ");
   let shell = null;
+  const hwTodo = studentTodo(sessions, await soft(loadStudentSubs(db, sc), []), sc);
   // links the admin or the teacher set for this student's class (the same ones every new class shows)
   const classMats = itemsFor(me, "");
   const classMatCard = () => h("div", { class: "card", id: "classMaterials", style: "margin-bottom:20px" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, "Class materials"), h("p", { class: "card-subtitle" }, "Books and links your teacher uses in class")), h("span", { class: "pill pill-slate mono" }, `${classMats.length}`)),
@@ -91,11 +93,12 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
     groups: [{ label: "", items: [
       { key: "schedule", label: "My classes", title: "My classes", icon: "calendar", badgeKind: "indigo", refresh: true, render: (el) => schedulePage(el) },
       { key: "reports", label: "My report", title: "My report", crumb: "My report", icon: "file", render: (el) => renderReportPanel(el, ctx, sc) },
+      { key: "homework", label: "Homework", title: "Homework", icon: "pen", badgeKind: "amber", refresh: true, render: async (el) => { const api = await renderStudentHomework(el, { db, user, sc, sessions, teachers, onChange: () => shell.setBadge("homework", api.todo()) }); shell.setBadge("homework", api.todo()); } },
       { key: "tuition", label: "Fees", title: "Fees & payments", icon: "card", refresh: true, render: (el) => tuitionPage(el) },
       { key: "materials", label: "Materials", title: "Learning materials", icon: "book", render: (el) => { const lib = h("div", {}); renderMaterials(lib, materials); el.replaceChildren(classMatCard(), lib); } },
       { key: "notices", label: "News", title: "News", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "student", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });
-  shell.setBadge("notices", unreadOf(notices));
+  shell.setBadge("notices", unreadOf(notices)); shell.setBadge("homework", hwTodo);
   const owing = tuition.some((r) => debtOf(r) > 0); if (owing) shell.setBadge("tuition", "!");
   return shell;
 }

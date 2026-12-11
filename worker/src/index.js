@@ -5,12 +5,14 @@
 //   POST /api/sessions/recompute-rc { sessionId }   (admin hoặc giáo viên của buổi đó: tính lại số RC của các học viên trong buổi)
 //   POST /api/reports/draft-comment { sessionId }   (admin hoặc giáo viên của buổi đó: AI viết NHÁP nhận xét, không lưu)
 //   POST /api/proof/upload (image bytes, header x-session-id) and /api/proof/get { sessionId }: class photos in R2 (proof.js)
+//   POST /api/homework/submit, /api/homework/photo, /api/homework/photo-get: homework hand-in and marking (homework.js)
 // Người gọi gửi ID token Firebase; route users/* chỉ admin (claim role=admin), route buổi học cho cả giáo viên.
 // Biến môi trường: PROJECT_ID, ALLOWED_ORIGINS, DRAFT_MODEL (tùy chọn); secret FIREBASE_SERVICE_ACCOUNT (JSON), ANTHROPIC_API_KEY.
 import { HttpError, verifyIdToken } from "./google.js";
 import { createUser, resetPassword, deleteUser } from "./users.js";
 import { recomputeRcRoute, draftCommentRoute } from "./sessions.js";
 import { uploadProof, getProof } from "./proof.js";
+import { submitHomework, uploadHomeworkPhoto, getHomeworkPhoto } from "./homework.js";
 
 export { verifyIdToken };
 
@@ -23,6 +25,9 @@ const ROUTES = {
   "/api/reports/draft-comment": [draftCommentRoute, ["admin", "teacher"]],
   "/api/proof/upload": [uploadProof, ["admin", "teacher"], true],
   "/api/proof/get": [getProof, ["admin", "teacher"], true],
+  "/api/homework/submit": [submitHomework, ["student"]],
+  "/api/homework/photo": [uploadHomeworkPhoto, ["student"], true],
+  "/api/homework/photo-get": [getHomeworkPhoto, ["admin", "teacher", "student"], true],
 };
 
 export default {

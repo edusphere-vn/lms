@@ -9,6 +9,7 @@ await env.withSecurityRulesDisabled(async (c) => {
   await setDoc(doc(d,"sessions/s2"), { teacherId:"T1", scs:["ES112"], agencyIds:["OEC"], locked:true });
   await setDoc(doc(d,"sessions/s9"), { teacherId:"T1", scs:["ES112"], agencyIds:["OEC"], source:"schedule" });
   await setDoc(doc(d,"sessions/s3"), { teacherId:"T2", scs:["ES999"], agencyIds:["X"] });
+  await setDoc(doc(d,"hw_subs/s1_ES112"), { sessionId:"s1", sc:"ES112", teacherId:"T1", status:"submitted", answers:{ 0:1 } });
   await setDoc(doc(d,"users/u1"), { role:"teacher", mustChangePassword:true });
   await setDoc(doc(d,"billing/b1"), { invoice: 100 });
   await setDoc(doc(d,"public_reports/abc"), { sc:"ES112" });
@@ -113,6 +114,20 @@ await T("admin writes allowance", assertSucceeds(updateDoc(doc(a,"allowances/T1_
 await T("teacher edits notes of own student", assertSucceeds(updateDoc(doc(t,"students/ES112"), { teacherNotes:"cham chi" })));
 await T("teacher cannot edit other fields of student", assertFails(updateDoc(doc(t,"students/ES112"), { fullName:"X" })));
 await T("teacher cannot edit notes of others' student", assertFails(updateDoc(doc(t,"students/ES555"), { teacherNotes:"x" })));
+// homework
+await T("teacher creates own question set", assertSucceeds(setDoc(doc(t,"hw_sets/H1"), { teacherId:"T1", title:"U1", items:[] })));
+await T("teacher creates the public copy", assertSucceeds(setDoc(doc(t,"hw_public/H1"), { teacherId:"T1", title:"U1", items:[] })));
+await T("teacher cannot create a set in another teacher's name", assertFails(setDoc(doc(t,"hw_sets/H2"), { teacherId:"T2", title:"x", items:[] })));
+await T("student cannot read sets with answers", assertFails(getDoc(doc(s,"hw_sets/H1"))));
+await T("student reads the public copy", assertSucceeds(getDoc(doc(s,"hw_public/H1"))));
+await T("student cannot write the public copy", assertFails(setDoc(doc(s,"hw_public/H9"), { teacherId:"", title:"x" })));
+await T("teacher assigns homework on own class", assertSucceeds(updateDoc(doc(t,"sessions/s1"), { hw:{ id:"H1", title:"U1", due:"2026-12-20" } })));
+await T("student cannot hand in by writing Firestore", assertFails(setDoc(doc(s,"hw_subs/s1_ES112"), { sc:"ES112", teacherId:"T1", status:"submitted" })));
+await T("student reads own homework sheet", assertSucceeds(getDoc(doc(s,"hw_subs/s1_ES112"))));
+await T("other student cannot read it", assertFails(getDoc(doc(s2,"hw_subs/s1_ES112"))));
+await T("teacher checks and returns", assertSucceeds(updateDoc(doc(t,"hw_subs/s1_ES112"), { score:"8/10", comment:"Good", status:"returned", returnedAt:1 })));
+await T("teacher cannot change the student's answers", assertFails(updateDoc(doc(t,"hw_subs/s1_ES112"), { answers:{ 0:"x" } })));
+await T("other teacher cannot check it", assertFails(updateDoc(doc(t2,"hw_subs/s1_ES112"), { score:"1" })));
 const mats = [{ title:"Book", url:"https://example.com/b.pdf", teacherId:"T1" }];
 await T("teacher sets class materials of own student", assertSucceeds(updateDoc(doc(t,"students/ES112"), { classMaterials:mats })));
 await T("teacher cannot set class materials of others' student", assertFails(updateDoc(doc(t,"students/ES555"), { classMaterials:mats })));

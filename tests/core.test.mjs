@@ -503,3 +503,21 @@ test("class materials: a teacher edit keeps other teachers' links", () => {
   assert.deepEqual(out.map((m) => m.url), ["https://x/t2", "https://x/n"]);
   assert.deepEqual(CM.mergeEdit(all, "", [all[0]]).map((m) => m.url), ["https://x/a"]);   // admin edits the whole list
 });
+
+import * as HW from "../public/assets/hw-core.js";
+test("homework: a set is checked before saving and students get it without answers", () => {
+  const { set, errors } = HW.cleanSet({ title: " Unit 1 ", items: [{ t: "mcq", q: "Pick", options: ["a", " b ", ""], answer: "1" }, { t: "gap", q: "I ___", answer: "am|'m" }, { t: "link", url: "https://quizlet.com/x" }, { t: "photo", q: "Write" }] });
+  assert.deepEqual(errors, []); assert.equal(set.title, "Unit 1"); assert.deepEqual(set.items[0].options, ["a", "b"]); assert.equal(set.items[0].answer, 1);
+  const pub = HW.publicOf(set); assert.equal(JSON.stringify(pub).includes("am|"), false); assert.equal(pub.items[0].answer, undefined); assert.equal(pub.items[2].url, "https://quizlet.com/x");
+  assert.equal(HW.needsPhoto(set), true);
+  assert.ok(HW.cleanSet({ title: "", items: [] }).errors.length >= 2);
+  assert.match(HW.cleanSet({ title: "x", items: [{ t: "mcq", q: "q", options: ["a", "b"], answer: 5 }] }).errors[0], /right choice/);
+  assert.match(HW.cleanSet({ title: "x", items: [{ t: "link", url: "http://x" }] }).errors[0], /https/);
+});
+test("homework: state for the student and default due date", () => {
+  const s = { hw: { id: "H", due: "2026-12-20" } };
+  assert.equal(HW.hwState(s, null, "2026-12-19"), "todo"); assert.equal(HW.hwState(s, null, "2026-12-21"), "late");
+  assert.equal(HW.hwState(s, { submittedAt: 1, status: "submitted" }, "2026-12-21"), "submitted"); assert.equal(HW.hwState(s, { status: "returned", submittedAt: 1 }, "x"), "returned");
+  assert.equal(HW.hwState(s, { status: "draft" }, "2026-12-19"), "todo");
+  assert.equal(HW.defaultDue("2026-12-28"), "2027-01-04");
+});

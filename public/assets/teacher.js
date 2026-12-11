@@ -14,6 +14,7 @@ import { rulesFrom, rulesApply, missingParts, MISSING_LABEL, needsPhoto, hasPhot
 import { photoField, photoThumb, openPhoto } from "./proof.js";
 import { materialsOfSession, snapshotOnSave, isFinished } from "./class-materials-core.js";
 import { materialLinks, openClassMaterials } from "./class-materials.js";
+import { hwLine, openAssign, renderTeacherHomework } from "./homework.js";
 import { collection, getDocs, getDoc, doc, query, where, updateDoc } from "./firebase.js";
 import { docs, rowsOf, soft, latestEnrollment, requireClaim, callApi } from "./data.js";
 import { h, dm, dmy, iso, mondayOf, endTime, vnd, pill, toast, downloadText, csvCell, safeUrl, initials, dayName, shortDate } from "./dom.js";
@@ -31,6 +32,10 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
   const [schedDoc, teacherDoc, cfgSnap, matSnap, enrolls, evals, allowances, notices] = await Promise.all([soft(getDoc(doc(db, "schedule", tid)), null), soft(getDoc(doc(db, "teachers", tid)), null), soft(getDocs(collection(db, "config")), { docs: [] }),
     soft(getDocs(collection(db, "materials")), { docs: [] }), soft(docs(query(collection(db, "enrollments"), where("teacherId", "==", tid))), []), soft(docs(query(collection(db, "evaluations"), where("teacherId", "==", tid))), []),
     soft(docs(query(collection(db, "allowances"), where("teacherId", "==", tid))), []), soft(loadNotices(db, user.uid, "teacher"), { list: [], read: {} })]);
+  // homework: question sets (with answers, teachers only), courses for the editor, handed-in sheets for the badge
+  const [hwSets, courseRows, hwSubs] = await Promise.all([soft(docs(collection(db, "hw_sets")), []), soft(docs(collection(db, "courses")), []), soft(docs(query(collection(db, "hw_subs"), where("teacherId", "==", tid))), [])]);
+  const courses = courseRows.map((c) => ({ id: c.id, name: c.name || c.id }));
+  let hwToCheck = hwSubs.filter((x) => x.submittedAt && x.status !== "returned").length;
   const cells = schedDoc?.data?.()?.cells || {}, config = Object.fromEntries(cfgSnap.docs.map((d) => [d.id, d.data()])), me = { id: tid, name: teacherDoc?.data?.()?.name || profile.displayName || tid, ...(teacherDoc?.data?.() || {}) };
   const materials = rowsOf(matSnap), from = rulesFrom(config), rates = ratesFor(config, me);
   const students = Object.fromEntries(sSnap.docs.map((d) => [d.id, d.data()]));
@@ -197,6 +202,8 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       // the links this class uses; after a change only this box is redrawn, so typed text stays
       const matBox = h("div", { "data-class-mats": s.id }), paintMats = () => matBox.replaceChildren(materialLinks(materialsOfSession(s, students), { empty: "No materials yet." }) || "");
       paintMats();
+      const hwBox = h("div", {}), paintHw = () => hwBox.replaceChildren(hwLine(s, { onAssign: s.locked ? null : () => openAssign({ db, session: s, sets: hwSets, teacherId: tid, courses, names: s.scs.map(nameOf).join(", "), onSaved: (hw) => { s.hw = hw; paintHw(); } }) }));
+      paintHw();
       const save = h("button", { type: "button", class: "btn btn-primary", "data-save": s.id, disabled: readOnly }, "Save & next class");
       const draft = s.scs.length === 1 && !readOnly ? h("button", { type: "button", class: "linkbtn", "data-ai-draft": s.id, onclick: async (e) => {
         const b = e.currentTarget; b.disabled = true; msg.className = "note"; msg.textContent = "Writing a draft...";
@@ -209,7 +216,8 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
           h("div", { class: "fld-label", style: "margin-top:12px" }, "Class materials"),
           matBox,
           h("div", { class: "class-mat-box" }, s.scs.map((sc) => h("button", { type: "button", class: "linkbtn", "data-edit-mats": sc, onclick: () => editMaterials(sc, paintMats) },
-            `${isFinished(s) ? "Change for next classes" : "Change materials"}${s.scs.length > 1 ? ` (${nameOf(sc)})` : ""}`)))),
+            `${isFinished(s) ? "Change for next classes" : "Change materials"}${s.scs.length > 1 ? ` (${nameOf(sc)})` : ""}`))),
+          h("div", { class: "fld-label", style: "margin-top:12px" }, "Homework"), hwBox),
         h("div", { class: "rep-right" }, h("div", { class: "fld-row" }, inp("topic", "Progress (book / topic)", "e.g. Oxford Discovery 1"), inp("lesson", "What we studied", "Lesson, new words, grammar")),
           h("label", { class: "fld" }, h("span", { class: "spread" }, h("span", {}, "How the student did"), draft), comment),
           h("div", { class: "rep-actions" }, msg, h("button", { type: "button", class: "btn btn-secondary", onclick: () => openProfile(s.scs, s.id) }, "Open student report"), save)));
@@ -306,9 +314,10 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       { key: "students", label: "My students", title: "My students", icon: "users", refresh: true, render: (el) => studentsPage(el) },
       { key: "profile", label: "Student report", title: "Student report", hidden: true, navAs: () => (prof.back === "profile" ? "dashboard" : prof.back), refresh: true, render: (el) => profilePage(el) },
       { key: "payroll", label: "My pay", title: "My pay", icon: "dollar", refresh: true, render: (el) => payrollPage(el) },
+      { key: "homework", label: "Homework", title: "Homework", icon: "pen", badgeKind: "amber", refresh: true, render: async (el) => { const api = await renderTeacherHomework(el, { db, user, teacherId: tid, nameOf, courses, sets: hwSets, onChange: () => { hwToCheck = api.toCheck(); shell.setBadge("homework", hwToCheck); } }); hwToCheck = api.toCheck(); shell.setBadge("homework", hwToCheck); } },
       { key: "materials", label: "Materials", title: "Teaching materials", icon: "book", render: (el) => renderMaterials(el, materials) },
       { key: "notices", label: "News", title: "News", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "teacher", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });
-  refreshBadges(); shell.setBadge("notices", unreadOf(notices));
+  refreshBadges(); shell.setBadge("notices", unreadOf(notices)); shell.setBadge("homework", hwToCheck);
   return shell;
 }

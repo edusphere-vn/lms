@@ -59,14 +59,14 @@ async function getAccessToken(env) {
   return accessCache.token;
 }
 
-// Gọi một Google API bằng quyền service account. Lỗi 400 giữ nguyên mã, lỗi khác thành 502.
+// Gọi một Google API bằng quyền service account. Lỗi 400 và 404 (không có tài liệu) giữ nguyên mã, lỗi khác thành 502.
 export async function google(env, url, method, payload) {
   const res = await fetch(url, {
     method, headers: { authorization: `Bearer ${await getAccessToken(env)}`, "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new HttpError(res.status === 400 ? 400 : 502, data?.error?.message || "Lỗi Google API");
+  if (!res.ok) throw new HttpError(res.status === 400 || res.status === 404 ? res.status : 502, data?.error?.message || "Lỗi Google API");
   return data;
 }
 

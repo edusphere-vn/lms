@@ -64,7 +64,9 @@ service cloud.firestore {
         || (isAgency() && resource.data.agencyId == request.auth.token.agencyId);
       allow write: if isAdmin();
       // Giao vien duoc cap nhat DUY NHAT ghi chu ve hoc vien cua minh (tab General cua ho so lop)
-      allow update: if isTeacher() && request.auth.token.teacherId in resource.data.teacherIds && onlyChanges(['teacherNotes']);
+      // va danh sach tai lieu lop (classMaterials: toi da 20 link)
+      allow update: if isTeacher() && request.auth.token.teacherId in resource.data.teacherIds && onlyChanges(['teacherNotes', 'classMaterials'])
+        && (!('classMaterials' in request.resource.data) || (request.resource.data.classMaterials is list && request.resource.data.classMaterials.size() <= 20));
     }
 
     // Goi hoc. Hoa don/da thu KHONG nam o day (nam o /billing) de giao vien khong thay.
@@ -114,7 +116,36 @@ service cloud.firestore {
       allow update: if (isAdmin() && notLocked(resource.data))
         || (isTeacher() && notLocked(resource.data)
             && resource.data.teacherId == request.auth.token.teacherId
-            && onlyChanges(['attendance', 'topic', 'lesson', 'vocabulary', 'homework', 'feedback', 'reportedAt']));
+            && onlyChanges(['attendance', 'topic', 'lesson', 'vocabulary', 'homework', 'feedback', 'reportedAt', 'materials', 'hw'])
+            && (!('materials' in request.resource.data) || (request.resource.data.materials is list && request.resource.data.materials.size() <= 20)));
+    }
+
+    // ---------- homework ----------
+    // hw_sets: bo cau hoi CO dap an (giao vien va admin doc); hw_public: ban KHONG dap an cho hoc vien.
+    // Giao vien tao bo moi (teacherId = minh) va chi sua/xoa bo cua minh; admin sua het.
+    function ownSet(d) { return isTeacher() && d.teacherId == request.auth.token.teacherId; }
+    match /hw_sets/{id} {
+      allow read: if isAdmin() || isTeacher();
+      allow create: if isAdmin() || ownSet(request.resource.data);
+      allow update: if isAdmin() || (ownSet(resource.data) && ownSet(request.resource.data));
+      allow delete: if isAdmin() || ownSet(resource.data);
+    }
+    match /hw_public/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || ownSet(request.resource.data);
+      allow update: if isAdmin() || (ownSet(resource.data) && ownSet(request.resource.data));
+      allow delete: if isAdmin() || ownSet(resource.data);
+    }
+    // Bai nop: Worker ghi (de cham trac nghiem); giao vien cua buoi cham diem, nhan xet, tra bai; hoc vien doc bai cua minh.
+    match /hw_subs/{id} {
+      allow read: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.token.teacherId)
+        || (isStudent() && resource.data.sc == request.auth.token.sc);
+      allow update: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.token.teacherId
+            && onlyChanges(['score', 'comment', 'status', 'returnedAt'])
+            && request.resource.data.status in ['submitted', 'returned']);
+      allow create, delete: if isAdmin();
     }
 
     // ---------- evaluation cuoi moi RC ----------

@@ -2,6 +2,7 @@
 // Bundle Firebase SDK được dùng thay cho CDN gstatic (route trong Playwright) để chạy offline.
 import http from "http"; import fs from "fs"; import path from "path";
 import { chromium } from "playwright"; import { createRequire } from "module"; import os from "os";
+import { grade as hwGrade, cleanAnswers as hwClean } from "../../worker/src/homework.js";
 const XLSX = createRequire(import.meta.url)("xlsx");
 import { initializeApp } from "firebase-admin/app"; import { getAuth } from "firebase-admin/auth"; import { getFirestore } from "firebase-admin/firestore";
 
@@ -355,11 +356,34 @@ await tp.click(`${row1} [data-att=Present]`); await tp.fill(`${row1} [data-f=top
 ok(await tp.locator(`[data-save="${S1}"]`).isDisabled() && (await tp.textContent(row1)).includes("class photo"), "Co mat ma chua co anh thi chua luu duoc");
 await tp.setInputFiles(`[data-proof-file="${S1}"]`, { name: "class.png", mimeType: "image/png", buffer: PNG });
 await tp.waitForSelector(`${row1} .proof-field img`); ok(proofCalls === 1, "anh lop gui len Worker");
+// Class materials: the teacher adds a library item and an own link from the report; the class keeps its copy when saved
+await tp.click(`${row1} [data-edit-mats=ES112]`); await tp.waitForSelector("#classMatDialog[open]");
+await tp.selectOption("#classMatPick", "M2"); await tp.click("#classMatAddPick");
+await tp.fill("#classMatTitle", "Workbook PDF"); await tp.fill("#classMatUrl", "https://example.com/workbook.pdf"); await tp.click("#classMatAddLink"); await shot(tp, "class-materials-dialog");
+await tp.click("#classMatSave"); await tp.waitForFunction(() => !document.querySelector("#classMatDialog").open, null, { timeout: 8000 }).catch(async () => { console.log("MATS FAIL:", await tp.textContent("#classMatDialog"), terrors.join(" | ")); process.exit(2); });
+ok((await tp.textContent(`${row1} [data-class-mats]`)).includes("Workbook PDF") && (await tp.inputValue(`${row1} [data-f=topic]`)) === "OXFORD 1", "giao vien gan tai lieu lop, form bao cao giu nguyen chu da go");
+{ const cm = (await fdb.doc("students/ES112").get()).data().classMaterials; ok(cm.length === 2 && cm.every((m) => m.teacherId === "T2") && cm[1].url === "https://example.com/workbook.pdf", "luu tai lieu lop vao hoc vien: " + JSON.stringify(cm)); }
 await tp.waitForFunction((id) => !document.querySelector(`[data-save="${id}"]`).disabled, S1);
 await tp.click(`[data-save="${S1}"]`); await tp.waitForSelector(`[data-save="${S2}"]`, { timeout: 8000 }).catch(async () => { console.log("SAVE FAIL:", await tp.textContent("#weeklyReports"), terrors.join(" | ")); await tp.screenshot({ path: "/tmp/shots/save-fail.png" }); process.exit(2); });
 const rep = (await fdb.doc(`sessions/${S1}`).get()).data();
 ok(rep.attendance.ES112 === "Present" && rep.topic === "OXFORD 1" && rep.lesson === "<i>Unit 1</i>" && rep.feedback === "Tot" && rep.reportedAt > 0 && rep.teacherId === "T2" && rep.proof?.key, "giao vien diem danh, anh lop va luu bao cao");
 ok((await tp.getAttribute(row1, "data-state")) === "done" && (await tp.getAttribute(row2, "data-state")) === "todo", "luu xong thi mo bao cao buoi tiep theo");
+ok(JSON.stringify(rep.materials) === JSON.stringify([{ title: "Chi giao vien", url: "https://example.com/t" }, { title: "Workbook PDF", url: "https://example.com/workbook.pdf" }]), "buoi da bao cao luu ban sao link tai lieu: " + JSON.stringify(rep.materials));
+// change the list: the next class shows the new list, the reported class keeps the old links
+await tp.click(`${row2} [data-edit-mats=ES112]`); await tp.waitForSelector("#classMatDialog[open]");
+await tp.click("#classMatList [data-mat-remove='1']"); await tp.click("#classMatSave"); await tp.waitForFunction(() => !document.querySelector("#classMatDialog").open, null, { timeout: 8000 }).catch(async () => { console.log("MATS FAIL:", await tp.textContent("#classMatDialog"), terrors.join(" | ")); process.exit(2); });
+ok(!(await tp.textContent(`${row2} [data-class-mats]`)).includes("Workbook PDF") && (await tp.textContent(`${row2} [data-class-mats]`)).includes("Chi giao vien"), "doi tai lieu: buoi tiep theo dung danh sach moi");
+{ const s1 = (await fdb.doc(`sessions/${S1}`).get()).data(); ok(s1.materials.length === 2, "buoi cu giu link cu trong du lieu"); }
+await tp.click(`${row1} .rep-head`); await tp.waitForSelector(`${row1} [data-class-mats]`); ok((await tp.textContent(`${row1} [data-class-mats]`)).includes("Workbook PDF"), "mo lai buoi cu van thay link cu"); await shot(tp, "class-materials-report"); await tp.click(`${row2} .rep-head`); await tp.waitForSelector(`[data-save="${S2}"]`);
+// Homework: the teacher writes a question set (multiple choice, fill-in, written) and gives it to the next class
+await tp.click(`${row2} [data-hw-assign="${S2}"]`); await tp.waitForSelector("#hwDialog[open] #hwNewSet"); await tp.click("#hwNewSet"); await tp.waitForSelector("#hwTitle");
+await tp.fill("#hwTitle", "Unit 1 check"); await tp.fill('[data-hw-q="0"]', "Pick the verb"); await tp.fill('[data-hw-opt="0_0"]', "table"); await tp.fill('[data-hw-opt="0_1"]', "run"); await tp.check('[data-hw-right="0_1"]');
+await tp.click("#hwAddItem"); await tp.selectOption('[data-hw-type="1"]', "gap"); await tp.fill('[data-hw-q="1"]', "I ___ a student"); await tp.fill('[data-hw-gap="1"]', "am|'m");
+await tp.click("#hwAddItem"); await tp.fill('[data-hw-q="2"]', "Write 3 sentences about your weekend"); await shot(tp, "homework-editor");
+await tp.click("#hwSaveSet"); await tp.waitForSelector("#hwAssignSave"); await tp.click("#hwAssignSave");
+await tp.waitForFunction((id) => /Unit 1 check/.test(document.querySelector(`[data-hw-line="${id}"]`)?.textContent || ""), S2);
+const hwS2 = (await fdb.doc(`sessions/${S2}`).get()).data().hw, hwSet = (await fdb.doc(`hw_sets/${hwS2.id}`).get()).data(), hwPub = (await fdb.doc(`hw_public/${hwS2.id}`).get()).data();
+ok(hwS2.title === "Unit 1 check" && hwS2.n === 3 && hwS2.due > TUE && hwSet.items[0].answer === 1 && hwSet.teacherId === "T2" && hwPub.items.length === 3 && !JSON.stringify(hwPub).includes("am|"), "giao vien soan va giao homework; ban cho hoc vien khong co dap an: " + JSON.stringify(hwS2));
 ok((await tp.textContent("[data-chip=done] .count")) === "1" && (await tp.textContent("#paySummary")).includes("200"), "chip Done = 1 va luong tuan: " + await tp.textContent("#paySummary"));
 await tp.click("[data-tab=dashboard]"); await tp.waitForSelector("#studentCards"); await shot(tp, "teacher-dashboard");
 ok((await tp.locator("#tStats .kpi-card").count()) === 4 && (await tp.textContent("#studentCards")).includes("Pham Thanh Thuy B") && (await tp.locator("#studentCards .stu-card").count()) >= 1, "giao vien thay tong quan va the hoc vien");
@@ -418,6 +442,7 @@ await tp.click("#dossierClose"); await tp.click("[data-tab=report]"); await tp.w
 await tp.fill(`${row1} [data-f=feedback]`, "Nhan xet nhanh"); await tp.click(`[data-save="${S1}"]`);
 { let f = null; for (let k = 0; k < 20 && f !== "Nhan xet nhanh"; k++) { f = (await fdb.doc(`sessions/${S1}`).get()).data().feedback; if (f !== "Nhan xet nhanh") await new Promise((r) => setTimeout(r, 200)); } ok(f === "Nhan xet nhanh" && (await fdb.doc(`sessions/${S1}`).get()).data().topic === "OXFORD 1", "sua lai nhan xet cua bao cao da xong"); }
 await tp.goto("http://localhost:5173/app.html?week=2026-09-07"); await tp.waitForSelector(".empty");
+await fdb.doc(`sessions/${S1}`).update({ hw: hwS2 });   // the homework moves to Monday's class, which the student tests below use
 await fdb.doc(`sessions/${S2}`).delete();
 ok(terrors.length === 0, "trang giao vien khong loi JS: " + terrors.join(" | "));
 await ctx2.close();
@@ -465,6 +490,33 @@ await sp.click("[data-tab=tuition]"); await sp.waitForSelector("#tuitionKpis"); 
 { const t = await sp.textContent("#tuitionKpis"); ok(t.includes("10,000,000") && t.includes("4,000,000") && t.includes("6,000,000") && t.includes("Partly paid") && t.includes("Not complete"), "hoc vien thay hoc phi: tong, da dong, con lai, trang thai: " + t); }
 ok((await sp.textContent("[data-tuition]")).includes("PT-001") && (await sp.textContent("[data-tuition]")).includes("02/11/2026") && !/commission/i.test(await sp.textContent("main")), "hoc vien thay dot dong, bien lai, han dong va khong thay hoa hong");
 await sp.click("[data-tab=materials]"); await sp.waitForSelector("#materials");
+// Homework: the student does it and hands in; the Worker (stubbed here with the same marking code) marks the quiz
+await ctx3.route("https://edusphere-lms-api.eduspherevn.workers.dev/**", async (r) => {
+  const u = new URL(r.request().url());
+  if (u.pathname === "/api/homework/submit") { const b = JSON.parse(r.request().postData()), ses = (await fdb.doc(`sessions/${b.sessionId}`).get()).data(), set = (await fdb.doc(`hw_sets/${ses.hw.id}`).get()).data();
+    const answers = hwClean(set.items, b.answers), g = hwGrade(set.items, answers), auto = { right: g.right, total: g.total };
+    await fdb.doc(`hw_subs/${b.sessionId}_ES112`).set({ sessionId: b.sessionId, sc: "ES112", teacherId: ses.teacherId, hwId: ses.hw.id, title: ses.hw.title, due: ses.hw.due, answers, marks: g.marks, auto, status: "submitted", submittedAt: Date.now() }, { merge: true });
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, auto, marks: g.marks }) }); }
+  return r.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+});
+ok((await sp.textContent("#appNav [data-badge=homework]")).trim() === "1", "hoc vien co huy hieu 1 homework can lam");
+await sp.click("[data-tab=homework]"); await sp.waitForSelector(`[data-hw="${S1}"]`, { timeout: 8000 }).catch(async () => { console.log("HW FAIL:", await sp.textContent("main"), serrors.join(" | "), JSON.stringify((await fdb.doc(`sessions/${S1}`).get()).data())); process.exit(2); }); await sp.click(`[data-hw="${S1}"] .rep-head`); await sp.waitForSelector('[data-hw-a="0_1"]');
+ok(!(await sp.textContent("#hwList")).includes("am|"), "hoc vien khong thay dap an");
+await sp.check('[data-hw-a="0_1"]'); await sp.fill('[data-hw-a="1"]', " AM. "); await sp.fill('[data-hw-a="2"]', "I played football."); await shot(sp, "student-homework");
+await sp.click("#hwSubmit"); await sp.waitForFunction((id) => document.querySelector(`[data-hw="${id}"]`)?.dataset.state === "submitted", S1);
+{ const sub = (await fdb.doc(`hw_subs/${S1}_ES112`).get()).data(); ok(sub.auto.right === 2 && sub.auto.total === 2 && sub.answers["2"] === "I played football." && await sp.locator("#appNav [data-badge=homework]").isHidden(), "hoc vien nop bai, trac nghiem tu cham 2/2: " + JSON.stringify(sub.auto)); }
+// the teacher checks it and returns it with a comment
+const ctx5 = await browser.newContext(); await routeFirebase(ctx5); const tp5 = await ctx5.newPage();
+await tp5.goto("http://localhost:5173/index.html"); await tp5.fill("#username", "t2"); await tp5.fill("#password", "gv-mat-khau-1"); await tp5.click("#loginForm button"); await tp5.waitForURL("**/app.html**"); await tp5.waitForSelector("nav [data-nav]");
+await tp5.click("[data-tab=homework]"); await tp5.waitForSelector(`[data-sub="${S1}_ES112"]`); ok((await tp5.textContent("#appNav [data-badge=homework]")).trim() === "1", "giao vien co huy hieu 1 bai can cham");
+await tp5.click(`[data-sub="${S1}_ES112"] .rep-head`); await tp5.waitForSelector("#hwComment");
+ok((await tp5.textContent(`[data-sub="${S1}_ES112"]`)).includes("I played football.") && (await tp5.inputValue("#hwScore")) === "2/2", "giao vien thay bai lam va diem tu cham"); await shot(tp5, "homework-check");
+await tp5.fill("#hwComment", "Great work!"); await tp5.click("#hwReturn"); await tp5.waitForFunction(() => document.querySelector("[data-hw-tab=done] .count")?.textContent === "1");
+ok((await fdb.doc(`hw_subs/${S1}_ES112`).get()).data().status === "returned", "giao vien tra bai"); await ctx5.close();
+await sp.click("[data-tab=materials]"); await sp.click("[data-tab=homework]"); await sp.waitForSelector(`[data-hw="${S1}"][data-state=returned]`); await sp.click(`[data-hw="${S1}"] .rep-head`); await sp.waitForSelector("#hwFeedback");
+ok((await sp.textContent("#hwFeedback")).includes("Great work!") && (await sp.textContent("#hwFeedback")).includes("2/2"), "hoc vien xem diem va nhan xet"); await shot(sp, "student-homework-result");
+await sp.click("[data-tab=materials]"); await sp.waitForSelector("#materials");
+await shot(sp, "student-materials"); ok((await sp.textContent("#classMaterials")).includes("Chi giao vien") && !(await sp.textContent("#classMaterials")).includes("Workbook PDF"), "hoc vien thay tai lieu lop hien tai: " + await sp.textContent("#classMaterials"));
 ok((await sp.textContent("#materials")).includes("Unit 1 slides") && !(await sp.textContent("#materials")).includes("Chi giao vien"), "hoc vien chi thay tai lieu duoc phep: " + await sp.textContent("main"));
 await sp.click("[data-tab=notices]"); await sp.waitForSelector("#noticesList");
 ok((await sp.textContent("#noticesList")).includes("Chao tat ca") && (await sp.textContent("#noticesList")).includes("Chi hoc vien") && !(await sp.textContent("#noticesList")).includes("Cho giao vien"), "hoc vien thay thong bao danh cho minh");

@@ -1,7 +1,7 @@
 // Hồ sơ lớp của một học viên (theo mẫu file báo cáo gốc), dùng chung cho giáo viên, admin, học viên và agency:
 // General (thông tin, bảng cấp độ, bảng quy đổi, điểm danh), RC1..RCn (các buổi học + EVALUATION cuối RC), Buổi mới.
 // Quyền theo vai trò (ctx.role): teacher/admin nhập được buổi học và đánh giá, admin duyệt đánh giá, student/agency chỉ xem phần đã duyệt.
-import { doc, updateDoc, setDoc } from "./firebase.js";
+import { doc, updateDoc, setDoc, collection, getDocs } from "./firebase.js";
 import { callApi } from "./data.js";
 import { isCounted } from "./rc-core.js";
 import { pkgLabel } from "./package-core.js";
@@ -12,6 +12,8 @@ import { h, dmy, dm, endTime, byTime, todayIso, safeUrl } from "./dom.js";
 import { evaluationView } from "./eval-view.js";
 import { renderProgress } from "./perf-chart.js";
 import { missingParts } from "./report-rules.js";
+import { materialsOfSession, snapshotOnSave, itemsFor } from "./class-materials-core.js";
+import { materialLinks, openClassMaterials } from "./class-materials.js";
 export const STATUSES = [["", "Not marked"], ["Present", "Present"], ["Absent", "Absent"], ["Cancelled", "Cancelled (make-up later)"]];
 export const STATUS_LABEL = { Present: ["Present", "ok"], Absent: ["Absent", "warn"], Cancelled: ["Cancelled", "bad"], "": ["Not marked", "info"] };
 export const rcOf = (s, sc) => s.rc?.[sc] || (s.scs?.[0] === sc && s.rcNo ? { no: s.rcNo, seq: s.rcSeq } : null);
@@ -61,8 +63,11 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
         r ? h("span", { class: "tag rc" }, `RC${r.no} · class ${r.seq}`) : null, tname(s.teacherId) ? h("span", { class: "note" }, tname(s.teacherId)) : null, h("span", { class: "badge " + st[1], style: "margin-left:auto" }, st[0])),
       s.topic ? h("div", { class: "fv" }, h("span", { class: "k" }, "Progress"), h("p", {}, s.topic)) : null,
       s.lesson ? h("div", { class: "fv" }, h("span", { class: "k" }, "What we studied"), h("p", {}, s.lesson)) : null,
-      s.feedback ? h("div", { class: "fv" }, h("span", { class: "k" }, "How the student did"), h("p", {}, s.feedback)) : null);
+      s.feedback ? h("div", { class: "fv" }, h("span", { class: "k" }, "How the student did"), h("p", {}, s.feedback)) : null,
+      matsOf(s));
   }
+  // links of this class: its saved copy, or the current class materials if the class is not done yet
+  const matsOf = (s) => { const l = materialsOfSession(s, students); return l.length ? h("div", { class: "fv", "data-session-mats": s.id }, h("span", { class: "k" }, "Materials"), materialLinks(l)) : null; };
   function sessionForm(s) {
     const locked = !!s.locked, msg = h("span", { class: "note" }, s.reportedAt ? `Saved ${new Date(s.reportedAt).toLocaleString("en-GB")}` : ""), r = rcOf(s, sc);
     const sel = h("select", { "data-sc": sc, disabled: locked }, STATUSES.map(([v, l]) => h("option", { value: v, selected: v === (s.attendance?.[sc] || "") }, l)));
@@ -71,10 +76,10 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
       h("header", {}, h("strong", {}, `${dmy(s.date)}${s.time ? " · " + s.time + "-" + endTime(s.time, s.minutes || 25) : ""}`), h("span", { class: "note" }, `${s.minutes || 25} min`),
         r ? h("span", { class: "tag rc" }, `RC${r.no} · class ${r.seq}`) : null, s.kind === "demo" ? h("span", { class: "tag" }, "Demo") : null, s.makeupOf ? h("span", { class: "tag" }, "Make-up") : null, locked ? h("span", { class: "tag" }, "Payroll closed") : null,
         role === "admin" && tname(s.teacherId) ? h("span", { class: "note" }, tname(s.teacherId)) : null, h("span", { style: "margin-left:auto" }, sel)),
-      field("Progress (book / topic)", "topic", "e.g. Oxford Discovery 1"), field("What we studied", "lesson", "Lesson, new words, grammar"), field("How the student did", "feedback", "What went well, what to practise next"),
+      field("Progress (book / topic)", "topic", "e.g. Oxford Discovery 1"), field("What we studied", "lesson", "Lesson, new words, grammar"), field("How the student did", "feedback", "What went well, what to practise next"), matsOf(s),
       h("div", { class: "row" }, msg, h("button", { class: "p", disabled: locked, onclick: async (e) => {
         e.target.disabled = true; msg.className = "note"; msg.textContent = "Saving..."; const before = sig();
-        const data = { attendance: { ...(s.attendance || {}), [sc]: sel.value }, reportedAt: Date.now() };
+        const data = { attendance: { ...(s.attendance || {}), [sc]: sel.value }, reportedAt: Date.now(), materials: snapshotOnSave(s, students) };
         for (const f of ["topic", "lesson", "feedback"]) data[f] = el.querySelector(`[data-f=${f}]`).value.trim();
         try {
           await updateDoc(doc(db, "sessions", s.id), data); Object.assign(s, data);
@@ -196,6 +201,20 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
       h("div", { class: "dossier-note-box", id: "noteBox" }, h("span", { class: "k", style: "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-secondary)" }, "Teacher's notes"),
         canNote ? [ta, h("div", { class: "row", style: "margin-top:8px" }, msg, save)] : h("p", { id: "noteRead", style: "white-space:pre-wrap;margin:6px 0 0" }, st.teacherNotes || "No notes yet.")));
   }
+  // Class materials: shown to everyone who opens the report; the admin and the student's teacher can change them
+  function classMaterials(st) {
+    const tid = role === "teacher" ? ctx.teacherId : "", list = itemsFor(st, tid), canEdit = role === "admin" || role === "teacher";
+    const edit = async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      let library = ctx.library;
+      if (!library) { try { library = (await getDocs(collection(db, "materials"))).docs.map((d) => ({ id: d.id, ...d.data() })); ctx.library = library; } catch { library = []; } }
+      b.disabled = false;
+      openClassMaterials({ db, sc, student: st, library, teacherId: tid, teacherNames: ctx.teachers || {}, by: tid || "admin", onSaved: () => { render(); ctx.onChange?.(); } });
+    };
+    return h("div", { class: "kv", id: "classMatBox", style: "display:block;margin-top:12px" },
+      h("div", { class: "spread" }, h("span", { class: "k" }, "Class materials"), canEdit ? h("button", { type: "button", class: "linkbtn", id: "classMatEdit", onclick: edit }, list.length ? "Change" : "Add materials") : null),
+      h("div", { style: "margin-top:6px" }, materialLinks(list, { empty: canEdit ? "No materials yet. New classes will show the links you add here." : "No materials yet." })));
+  }
   function general() {
     const enr = courseOf[sc], st = students[sc] || {}, tn = [...new Set(mine().map((s) => tname(s.teacherId)).filter(Boolean))].join(", ");
     return h("div", {},
@@ -206,7 +225,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
         h("div", { class: "lp-box lp-table" }, h("h4", {}, "Student's Level"), levelTable()),
         h("div", { class: "lp-box lp-chart" }, renderProgress(evs().filter((e) => e.status === "Approved" || !e.status), spec()))),
       editNo != null ? evalForm(editNo) : null,
-      goalsAndNotes(st),
+      goalsAndNotes(st), classMaterials(st),
       h("h4", {}, "Comparison Table"), comparison(),
       h("h4", {}, `Attendance (${counted().length} counted classes)`), attendanceGrid());
   }

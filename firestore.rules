@@ -64,7 +64,9 @@ service cloud.firestore {
         || (isAgency() && resource.data.agencyId == request.auth.token.agencyId);
       allow write: if isAdmin();
       // Giao vien duoc cap nhat DUY NHAT ghi chu ve hoc vien cua minh (tab General cua ho so lop)
-      allow update: if isTeacher() && request.auth.token.teacherId in resource.data.teacherIds && onlyChanges(['teacherNotes']);
+      // va danh sach tai lieu lop (classMaterials: toi da 20 link)
+      allow update: if isTeacher() && request.auth.token.teacherId in resource.data.teacherIds && onlyChanges(['teacherNotes', 'classMaterials'])
+        && (!('classMaterials' in request.resource.data) || (request.resource.data.classMaterials is list && request.resource.data.classMaterials.size() <= 20));
     }
 
     // Goi hoc. Hoa don/da thu KHONG nam o day (nam o /billing) de giao vien khong thay.
@@ -114,7 +116,8 @@ service cloud.firestore {
       allow update: if (isAdmin() && notLocked(resource.data))
         || (isTeacher() && notLocked(resource.data)
             && resource.data.teacherId == request.auth.token.teacherId
-            && onlyChanges(['attendance', 'topic', 'lesson', 'vocabulary', 'homework', 'feedback', 'reportedAt']));
+            && onlyChanges(['attendance', 'topic', 'lesson', 'vocabulary', 'homework', 'feedback', 'reportedAt', 'materials'])
+            && (!('materials' in request.resource.data) || (request.resource.data.materials is list && request.resource.data.materials.size() <= 20)));
     }
 
     // ---------- evaluation cuoi moi RC ----------

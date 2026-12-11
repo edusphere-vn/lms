@@ -2392,3 +2392,15 @@ html, body { font-size: 13px; }
 .filter-group .input-control { width: auto; }
 .filter-group input[type=search].input-control { min-width: 200px; }
 .filter-group input[type=date].input-control { width: 150px; }
+/* Class materials: link chips on a class, and the dialog that sets them */
+.class-mat-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.class-mat-link { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 10px; border: 1px solid var(--border-color); border-radius: 999px; background: var(--bg-surface); font-size: 12.5px; font-weight: 600; color: var(--accent-primary); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.class-mat-link:hover { border-color: var(--accent-primary); }
+.class-mat-box { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+dialog.class-mat-dialog { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; } dialog.class-mat-dialog[open] { margin: auto; }
+.class-mat-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.class-mat-item { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 8px; }
+.class-mat-item a { flex: 1; min-width: 0; font-weight: 600; }
+.class-mat-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.class-mat-row .input-control { flex: 1 1 160px; width: auto; }
+.class-mat-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 16px; } .class-mat-foot > span { flex: 1; }

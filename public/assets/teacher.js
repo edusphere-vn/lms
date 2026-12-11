@@ -12,6 +12,8 @@ import { isCounted } from "./rc-core.js";
 import { mountDossier, rcOf, refreshRc } from "./dossier.js";
 import { rulesFrom, rulesApply, missingParts, MISSING_LABEL, needsPhoto, hasPhoto, lockOf, isComplete } from "./report-rules.js";
 import { photoField, photoThumb, openPhoto } from "./proof.js";
+import { materialsOfSession, snapshotOnSave, isFinished } from "./class-materials-core.js";
+import { materialLinks, openClassMaterials } from "./class-materials.js";
 import { collection, getDocs, getDoc, doc, query, where, updateDoc } from "./firebase.js";
 import { docs, rowsOf, soft, latestEnrollment, requireClaim, callApi } from "./data.js";
 import { h, dm, dmy, iso, mondayOf, endTime, vnd, pill, toast, downloadText, csvCell, safeUrl, initials, dayName, shortDate } from "./dom.js";
@@ -40,7 +42,9 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
   // open one class in Class reports (used by Today, My schedule and the student report)
   let openId = null;
   const openReport = (id) => { const s = sessions.find((x) => x.id === id); if (s) { week = mondayOf(new Date(s.date + "T00:00:00")); openId = id; } shell.show("report"); };
-  const ctx = { db, user, role: "teacher", teacherId: tid, teachers: { [tid]: me.name }, students, sessions, courseOf, evaluations: evals, me, openReport, onChange: () => { refreshBadges(); } };
+  const ctx = { db, user, role: "teacher", teacherId: tid, library: materials, teachers: { [tid]: me.name }, students, sessions, courseOf, evaluations: evals, me, openReport, onChange: () => { refreshBadges(); } };
+  // class materials: set by the admin or the teacher, shown on each class (old classes keep their own copy)
+  const editMaterials = (sc, after) => openClassMaterials({ db, sc, student: students[sc] || {}, library: materials, teacherId: tid, by: tid, onSaved: () => { toast(`Class materials saved for ${nameOf(sc)}`); after?.(); } });
   const allowanceOf = (ym) => allowances.find((a) => a.ym === ym)?.amount || 0;
   // pay for a month: classes in the month, plus earlier classes whose late report was finished after payroll closed
   const payFor = (ym) => { const { from: a, to: b } = monthRange(ym); return sessions.filter((x) => (x.date >= a && x.date <= b) || (x.date < a && !x.locked && rulesApply(x, from) && isComplete(x))); };
@@ -104,6 +108,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
               h("div", { class: "rc-track" }, h("div", { class: "rc-fill" + (seq >= 10 ? " done" : seq >= 9 ? " near" : ""), style: `width:${Math.min(100, seq * 10)}%` })),
               h("div", { class: "note spread" }, h("span", {}, dueHere ? `Test due for RC${dueHere.no}` : `${rc.taught[sc] || 0} classes taught`), rc.latest[sc] ? h("span", {}, `Last ${dm(rc.latest[sc].date)}`) : null)),
             h("div", { class: "stu-card-actions" }, h("button", { class: "btn btn-secondary btn-xs", type: "button", "data-open": sc, onclick: () => openProfile([sc]) }, "Student report"),
+              h("button", { class: "btn btn-soft btn-xs", type: "button", "data-mats": sc, title: (students[sc]?.classMaterials || []).map((m) => m.title).join(", ") || "No materials yet", onclick: () => editMaterials(sc) }, "Materials"),
               dueHere ? h("button", { class: "btn btn-amber btn-xs", type: "button", onclick: () => openProfile([sc], dueHere.last.id) }, "Write test scores") : safeUrl(st.meetLink) ? h("a", { class: "btn btn-soft btn-xs", href: st.meetLink, target: "_blank", rel: "noopener noreferrer" }, "Join class") : null));
         })) : h("p", { class: "note" }, "No students are assigned to you yet.")));
   }
@@ -189,6 +194,9 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       const comment = h("textarea", { class: "input-control", "data-f": "feedback", rows: "4", placeholder: "What went well, what to practise next", disabled: readOnly, oninput: () => check() }, s.feedback || "");
       const rule = h("span", { class: "note" });
       const photo = photoField({ user, session: s, disabled: readOnly, onSaved: () => { check(); refreshBadges(); } });
+      // the links this class uses; after a change only this box is redrawn, so typed text stays
+      const matBox = h("div", { "data-class-mats": s.id }), paintMats = () => matBox.replaceChildren(materialLinks(materialsOfSession(s, students), { empty: "No materials yet." }) || "");
+      paintMats();
       const save = h("button", { type: "button", class: "btn btn-primary", "data-save": s.id, disabled: readOnly }, "Save & next class");
       const draft = s.scs.length === 1 && !readOnly ? h("button", { type: "button", class: "linkbtn", "data-ai-draft": s.id, onclick: async (e) => {
         const b = e.currentTarget; b.disabled = true; msg.className = "note"; msg.textContent = "Writing a draft...";
@@ -197,7 +205,11 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
         b.disabled = false; } }, "Write a draft for me") : null;
       const body = h("div", { class: "rep-body" },
         h("div", { class: "rep-left" }, h("div", { class: "fld-label" }, "Attendance"), s.scs.map((sc) => s.scs.length > 1 ? h("div", { class: "att-line" }, h("span", { class: "note" }, nameOf(sc)), segFor(sc)) : segFor(sc)),
-          h("div", { class: "fld-label" }, "Class photo ", rule), photo),
+          h("div", { class: "fld-label" }, "Class photo ", rule), photo,
+          h("div", { class: "fld-label", style: "margin-top:12px" }, "Class materials"),
+          matBox,
+          h("div", { class: "class-mat-box" }, s.scs.map((sc) => h("button", { type: "button", class: "linkbtn", "data-edit-mats": sc, onclick: () => editMaterials(sc, paintMats) },
+            `${isFinished(s) ? "Change for next classes" : "Change materials"}${s.scs.length > 1 ? ` (${nameOf(sc)})` : ""}`)))),
         h("div", { class: "rep-right" }, h("div", { class: "fld-row" }, inp("topic", "Progress (book / topic)", "e.g. Oxford Discovery 1"), inp("lesson", "What we studied", "Lesson, new words, grammar")),
           h("label", { class: "fld" }, h("span", { class: "spread" }, h("span", {}, "How the student did"), draft), comment),
           h("div", { class: "rep-actions" }, msg, h("button", { type: "button", class: "btn btn-secondary", onclick: () => openProfile(s.scs, s.id) }, "Open student report"), save)));
@@ -213,7 +225,7 @@ export async function startTeacher({ db, profile, root, user, onSignOut }) {
       save.onclick = async () => {
         if (check().length) return;
         save.disabled = true; msg.className = "note"; msg.textContent = "Saving...";
-        const data = { ...read(), reportedAt: Date.now() };
+        const data = { ...read(), reportedAt: Date.now(), materials: snapshotOnSave(s, students) };
         try {
           await updateDoc(doc(db, "sessions", s.id), data); Object.assign(s, data); toast(`Saved: ${s.scs.map(nameOf).join(", ")}, ${dm(s.date)}`);
           refreshRc(user, s).then(() => { refreshBadges(); });

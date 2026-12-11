@@ -5,6 +5,8 @@ import { mountAppShell, todayChip } from "./appshell.js";
 import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderMaterials } from "./materials-view.js";
 import { renderReportPanel } from "./report-view.js";
+import { itemsFor } from "./class-materials-core.js";
+import { materialLinks } from "./class-materials.js";
 import { buildReport } from "./report-core.js";
 import { rcOf } from "./dossier.js";
 import { paidOf, debtOf, statusOf, isOverdue, STATUS_TEXT, STATUS_PILL } from "./tuition-core.js";
@@ -26,6 +28,10 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
   const ctx = { db, user, role: "student", students: { [sc]: { ...me, id: sc } }, sessions, courseOf, evaluations, teachers };
   const today = todayIso(), rep = buildReport({ sc, sessions, evaluations }), meet = safeUrl(me.meetLink), teacherList = Object.values(teachers).join(", ");
   let shell = null;
+  // links the admin or the teacher set for this student's class (the same ones every new class shows)
+  const classMats = itemsFor(me, "");
+  const classMatCard = () => h("div", { class: "card", id: "classMaterials", style: "margin-bottom:20px" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, "Class materials"), h("p", { class: "card-subtitle" }, "Books and links your teacher uses in class")), h("span", { class: "pill pill-slate mono" }, `${classMats.length}`)),
+    h("div", { class: "card-body" }, materialLinks(classMats, { empty: "Your teacher has not added materials yet." })));
 
   const hero = h("div", { class: "student-hero-bar", id: "studentHero" }, h("div", { style: "display:flex;align-items:center;gap:14px;flex-wrap:wrap" }, h("div", { class: "stu-initials", style: "width:46px;height:46px;font-size:15px" }, initials(name)),
     h("div", {}, h("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }, h("strong", { style: "font-size:16px" }, name), pill(sc, "slate", "mono"), courseOf[sc]?.courseId ? pill(courseOf[sc].courseId, "indigo") : null),
@@ -46,7 +52,7 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
     const rows = upcoming.slice(0, 14);
     // lịch cố định hằng tuần suy ra từ các buổi sắp tới (học viên không đọc được lưới lịch của giáo viên)
     const fixed = [...new Set(upcoming.filter((x) => !x.makeupOf && x.time).slice(0, 20).map((x) => `${dayShort(x.date)} ${x.time}`))].slice(0, 6);
-    el.replaceChildren(spotlight,
+    el.replaceChildren(spotlight, ...(classMats.length ? [classMatCard()] : []),
       h("div", { class: "card", style: "margin-bottom:20px" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, "Upcoming classes"), h("p", { class: "card-subtitle" }, "Updates when the centre schedules classes")), pill(`${upcoming.length} upcoming`, "indigo", "mono")),
         rows.length ? h("div", { class: "table-wrap", id: "upcoming" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Date and time", "Course", "Teacher", "Type", "Class link"].map((t, i) => h("th", { style: i === 4 ? "text-align:right" : "" }, t)))),
           h("tbody", {}, rows.map((x) => h("tr", {}, h("td", { class: "mono", style: "font-weight:600" }, `${dmy(x.date)}${x.time ? " · " + x.time : ""}${x.minutes ? ` (${x.minutes} min)` : ""}`), h("td", {}, x.topic || courseOf[sc]?.courseId || ""), h("td", {}, teachers[x.teacherId] || teacherList || "—"),
@@ -86,7 +92,7 @@ export async function startStudent({ db, user, profile, root, onSignOut }) {
       { key: "schedule", label: "My classes", title: "My classes", icon: "calendar", badgeKind: "indigo", refresh: true, render: (el) => schedulePage(el) },
       { key: "reports", label: "My report", title: "My report", crumb: "My report", icon: "file", render: (el) => renderReportPanel(el, ctx, sc) },
       { key: "tuition", label: "Fees", title: "Fees & payments", icon: "card", refresh: true, render: (el) => tuitionPage(el) },
-      { key: "materials", label: "Materials", title: "Learning materials", icon: "book", render: (el) => renderMaterials(el, materials) },
+      { key: "materials", label: "Materials", title: "Learning materials", icon: "book", render: (el) => { const lib = h("div", {}); renderMaterials(lib, materials); el.replaceChildren(classMatCard(), lib); } },
       { key: "notices", label: "News", title: "News", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "student", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });
   shell.setBadge("notices", unreadOf(notices));

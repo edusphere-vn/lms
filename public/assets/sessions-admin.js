@@ -9,10 +9,12 @@ import { refreshRc, STATUSES } from "./dossier.js";
 import { requestOpen } from "./dossiers-admin.js";
 import { rulesFrom, rulesApply, missingParts, MISSING_LABEL, needsPhoto, hasPhoto } from "./report-rules.js";
 import { photoThumb, openPhoto, photoField } from "./proof.js";
+import { snapshotOnSave } from "./class-materials-core.js";
 
 export async function renderSessions(main, { db, alive = () => true, go = () => {} }) {
   const [ts, ss, cs] = await Promise.all([getDocs(collection(db, "teachers")), getDocs(collection(db, "students")), getDocs(collection(db, "config")).catch(() => ({ docs: [] }))]);
   if (!alive()) return;
+  const studentDocs = Object.fromEntries(ss.docs.map((d) => [d.id, d.data()]));
   const teachers = namesOf(ts), names = Object.fromEntries(ss.docs.map((d) => [d.id, d.data().fullName || d.id])), config = Object.fromEntries(cs.docs.map((d) => [d.id, d.data()])), from0Rules = rulesFrom(config);
   const today = new Date(), from0 = new Date(today); from0.setDate(from0.getDate() - ((today.getDay() + 6) % 7)); const to0 = new Date(from0); to0.setDate(to0.getDate() + 6);
   const inp = (id, type, v, extra = {}) => h("input", { id, type, value: v, class: "input-control", ...extra });
@@ -32,7 +34,7 @@ export async function renderSessions(main, { db, alive = () => true, go = () => 
     const sc = s.scs[0], sel = h("select", { class: "att-select", "data-att": s.id }, STATUSES.map(([v, l]) => h("option", { value: v, selected: v === (s.attendance?.[sc] || "") }, l.replace(/ \(.*\)$/, ""))));
     sel.onchange = async () => {
       sel.disabled = true;
-      try { const attendance = { ...(s.attendance || {}), [sc]: sel.value }; await updateDoc(doc(db, "sessions", s.id), { attendance, reportedAt: Date.now() }); s.attendance = attendance; toast("Attendance saved"); if (await refreshRc(auth.currentUser, s) && alive()) paint(); }
+      try { const attendance = { ...(s.attendance || {}), [sc]: sel.value }, materials = snapshotOnSave(s, studentDocs); await updateDoc(doc(db, "sessions", s.id), { attendance, reportedAt: Date.now(), materials }); s.attendance = attendance; s.materials = materials; toast("Attendance saved"); if (await refreshRc(auth.currentUser, s) && alive()) paint(); }
       catch (e) { toast("Not saved: " + (e.code || e.message)); sel.value = s.attendance?.[sc] || ""; }
       sel.disabled = false;
     };

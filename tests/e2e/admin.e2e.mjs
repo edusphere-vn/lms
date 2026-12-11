@@ -355,11 +355,25 @@ await tp.click(`${row1} [data-att=Present]`); await tp.fill(`${row1} [data-f=top
 ok(await tp.locator(`[data-save="${S1}"]`).isDisabled() && (await tp.textContent(row1)).includes("class photo"), "Co mat ma chua co anh thi chua luu duoc");
 await tp.setInputFiles(`[data-proof-file="${S1}"]`, { name: "class.png", mimeType: "image/png", buffer: PNG });
 await tp.waitForSelector(`${row1} .proof-field img`); ok(proofCalls === 1, "anh lop gui len Worker");
+// Class materials: the teacher adds a library item and an own link from the report; the class keeps its copy when saved
+await tp.click(`${row1} [data-edit-mats=ES112]`); await tp.waitForSelector("#classMatDialog[open]");
+await tp.selectOption("#classMatPick", "M2"); await tp.click("#classMatAddPick");
+await tp.fill("#classMatTitle", "Workbook PDF"); await tp.fill("#classMatUrl", "https://example.com/workbook.pdf"); await tp.click("#classMatAddLink"); await shot(tp, "class-materials-dialog");
+await tp.click("#classMatSave"); await tp.waitForFunction(() => !document.querySelector("#classMatDialog").open, null, { timeout: 8000 }).catch(async () => { console.log("MATS FAIL:", await tp.textContent("#classMatDialog"), terrors.join(" | ")); process.exit(2); });
+ok((await tp.textContent(`${row1} [data-class-mats]`)).includes("Workbook PDF") && (await tp.inputValue(`${row1} [data-f=topic]`)) === "OXFORD 1", "giao vien gan tai lieu lop, form bao cao giu nguyen chu da go");
+{ const cm = (await fdb.doc("students/ES112").get()).data().classMaterials; ok(cm.length === 2 && cm.every((m) => m.teacherId === "T2") && cm[1].url === "https://example.com/workbook.pdf", "luu tai lieu lop vao hoc vien: " + JSON.stringify(cm)); }
 await tp.waitForFunction((id) => !document.querySelector(`[data-save="${id}"]`).disabled, S1);
 await tp.click(`[data-save="${S1}"]`); await tp.waitForSelector(`[data-save="${S2}"]`, { timeout: 8000 }).catch(async () => { console.log("SAVE FAIL:", await tp.textContent("#weeklyReports"), terrors.join(" | ")); await tp.screenshot({ path: "/tmp/shots/save-fail.png" }); process.exit(2); });
 const rep = (await fdb.doc(`sessions/${S1}`).get()).data();
 ok(rep.attendance.ES112 === "Present" && rep.topic === "OXFORD 1" && rep.lesson === "<i>Unit 1</i>" && rep.feedback === "Tot" && rep.reportedAt > 0 && rep.teacherId === "T2" && rep.proof?.key, "giao vien diem danh, anh lop va luu bao cao");
 ok((await tp.getAttribute(row1, "data-state")) === "done" && (await tp.getAttribute(row2, "data-state")) === "todo", "luu xong thi mo bao cao buoi tiep theo");
+ok(JSON.stringify(rep.materials) === JSON.stringify([{ title: "Chi giao vien", url: "https://example.com/t" }, { title: "Workbook PDF", url: "https://example.com/workbook.pdf" }]), "buoi da bao cao luu ban sao link tai lieu: " + JSON.stringify(rep.materials));
+// change the list: the next class shows the new list, the reported class keeps the old links
+await tp.click(`${row2} [data-edit-mats=ES112]`); await tp.waitForSelector("#classMatDialog[open]");
+await tp.click("#classMatList [data-mat-remove='1']"); await tp.click("#classMatSave"); await tp.waitForFunction(() => !document.querySelector("#classMatDialog").open, null, { timeout: 8000 }).catch(async () => { console.log("MATS FAIL:", await tp.textContent("#classMatDialog"), terrors.join(" | ")); process.exit(2); });
+ok(!(await tp.textContent(`${row2} [data-class-mats]`)).includes("Workbook PDF") && (await tp.textContent(`${row2} [data-class-mats]`)).includes("Chi giao vien"), "doi tai lieu: buoi tiep theo dung danh sach moi");
+{ const s1 = (await fdb.doc(`sessions/${S1}`).get()).data(); ok(s1.materials.length === 2, "buoi cu giu link cu trong du lieu"); }
+await tp.click(`${row1} .rep-head`); await tp.waitForSelector(`${row1} [data-class-mats]`); ok((await tp.textContent(`${row1} [data-class-mats]`)).includes("Workbook PDF"), "mo lai buoi cu van thay link cu"); await shot(tp, "class-materials-report"); await tp.click(`${row2} .rep-head`); await tp.waitForSelector(`[data-save="${S2}"]`);
 ok((await tp.textContent("[data-chip=done] .count")) === "1" && (await tp.textContent("#paySummary")).includes("200"), "chip Done = 1 va luong tuan: " + await tp.textContent("#paySummary"));
 await tp.click("[data-tab=dashboard]"); await tp.waitForSelector("#studentCards"); await shot(tp, "teacher-dashboard");
 ok((await tp.locator("#tStats .kpi-card").count()) === 4 && (await tp.textContent("#studentCards")).includes("Pham Thanh Thuy B") && (await tp.locator("#studentCards .stu-card").count()) >= 1, "giao vien thay tong quan va the hoc vien");
@@ -465,6 +479,7 @@ await sp.click("[data-tab=tuition]"); await sp.waitForSelector("#tuitionKpis"); 
 { const t = await sp.textContent("#tuitionKpis"); ok(t.includes("10,000,000") && t.includes("4,000,000") && t.includes("6,000,000") && t.includes("Partly paid") && t.includes("Not complete"), "hoc vien thay hoc phi: tong, da dong, con lai, trang thai: " + t); }
 ok((await sp.textContent("[data-tuition]")).includes("PT-001") && (await sp.textContent("[data-tuition]")).includes("02/11/2026") && !/commission/i.test(await sp.textContent("main")), "hoc vien thay dot dong, bien lai, han dong va khong thay hoa hong");
 await sp.click("[data-tab=materials]"); await sp.waitForSelector("#materials");
+await shot(sp, "student-materials"); ok((await sp.textContent("#classMaterials")).includes("Chi giao vien") && !(await sp.textContent("#classMaterials")).includes("Workbook PDF"), "hoc vien thay tai lieu lop hien tai: " + await sp.textContent("#classMaterials"));
 ok((await sp.textContent("#materials")).includes("Unit 1 slides") && !(await sp.textContent("#materials")).includes("Chi giao vien"), "hoc vien chi thay tai lieu duoc phep: " + await sp.textContent("main"));
 await sp.click("[data-tab=notices]"); await sp.waitForSelector("#noticesList");
 ok((await sp.textContent("#noticesList")).includes("Chao tat ca") && (await sp.textContent("#noticesList")).includes("Chi hoc vien") && !(await sp.textContent("#noticesList")).includes("Cho giao vien"), "hoc vien thay thong bao danh cho minh");

@@ -113,6 +113,13 @@ await T("admin writes allowance", assertSucceeds(updateDoc(doc(a,"allowances/T1_
 await T("teacher edits notes of own student", assertSucceeds(updateDoc(doc(t,"students/ES112"), { teacherNotes:"cham chi" })));
 await T("teacher cannot edit other fields of student", assertFails(updateDoc(doc(t,"students/ES112"), { fullName:"X" })));
 await T("teacher cannot edit notes of others' student", assertFails(updateDoc(doc(t,"students/ES555"), { teacherNotes:"x" })));
+const mats = [{ title:"Book", url:"https://example.com/b.pdf", teacherId:"T1" }];
+await T("teacher sets class materials of own student", assertSucceeds(updateDoc(doc(t,"students/ES112"), { classMaterials:mats })));
+await T("teacher cannot set class materials of others' student", assertFails(updateDoc(doc(t,"students/ES555"), { classMaterials:mats })));
+await T("class materials must be a short list", assertFails(updateDoc(doc(t,"students/ES112"), { classMaterials:Array.from({ length:21 }, (_, i) => ({ title:"x", url:"https://e.com/" + i })) })));
+await T("student cannot set class materials", assertFails(updateDoc(doc(s,"students/ES112"), { classMaterials:mats })));
+await T("teacher saves the class's copy of materials with the report", assertSucceeds(updateDoc(doc(t,"sessions/s1"), { materials:[{ title:"Book", url:"https://example.com/b.pdf" }], reportedAt:2 })));
+await T("session materials must be a list", assertFails(updateDoc(doc(t,"sessions/s1"), { materials:"https://x" })));
 await T("student cannot edit notes", assertFails(updateDoc(doc(s,"students/ES112"), { teacherNotes:"x" })));
 await T("user writes own noticeReads", assertSucceeds(setDoc(doc(s,"noticeReads/u3"), { read:{ n1:1 } })));
 await T("user reads own noticeReads", assertSucceeds(getDoc(doc(s,"noticeReads/u3"))));

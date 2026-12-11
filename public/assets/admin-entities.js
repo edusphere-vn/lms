@@ -11,6 +11,7 @@ import { PACKAGE_STATUSES, pkgStatus, isOverdueOngoing } from "./package-core.js
 import { openDemoDialog, openEnrollDialog, openRescheduleDialog, openCancelDemoDialog } from "./admin-demo.js";
 import { h, dmy, pill, safeUrl, toast, todayIso } from "./dom.js";
 import { MATERIAL_TYPES, typeLabel } from "./materials-view.js";
+import { openClassMaterials } from "./class-materials.js";
 
 const dlg = document.getElementById("dlg");
 const genPassword = () => { const a = new Uint32Array(10); crypto.getRandomValues(a); return Array.from(a, (n) => "abcdefghjkmnpqrstuvwxyz23456789"[n % 31]).join(""); };
@@ -157,6 +158,7 @@ async function renderEntity(main, key, alive) {
           h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openForm(ent, r) }, "Edit"),
           rowMenu(r[ent.id], [
             ...(ent.coll === "students" && isDemo(r) ? demoActions(r) : []),
+            ent.coll === "students" ? h("button", { type: "button", "data-class-mats": r.sc, onclick: () => openStudentMaterials(r) }, `Class materials${(r.classMaterials || []).length ? ` (${r.classMaterials.length})` : ""}`) : null,
             ent.account ? h("button", { type: "button", "data-account": r[ent.id], onclick: () => openAccount(ent, r, acc) }, acc ? "Reset password" : "Create login") : null,
             h("button", { class: "danger", type: "button", "data-del": r[ent.id], onclick: () => openDelete(ent, r, acc) }, "Delete")])));
     }) : [h("tr", {}, h("td", { colspan: list.cols.length + 1, class: "table-empty" }, rows.length ? "Nothing matches the filters." : "Nothing here yet. Use the add button on the right to create the first one."))]));
@@ -169,6 +171,13 @@ async function renderEntity(main, key, alive) {
     h("div", { class: "card", "data-entity": ent.title }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, list.head), h("div", { class: "card-desc" }, list.desc)), count),
       h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, list.cols.map(([label]) => h("th", {}, label)), h("th", { class: "right" }, "Actions"))), tbody))));
   paint();
+}
+
+// Tài liệu lớp của học viên: admin gắn link (từ thư viện hoặc link riêng); các buổi chưa báo cáo dùng danh sách mới.
+async function openStudentMaterials(r) {
+  if (!cache.materials) { try { await load("materials"); } catch { cache.materials = []; } }
+  openClassMaterials({ db, sc: r.sc, student: r, library: cache.materials.map((m) => ({ id: m.materialId, ...m })), teacherNames: Object.fromEntries((cache.teachers || []).map((t) => [t.teacherId, t.name || t.teacherId])), by: "admin",
+    onSaved: () => { toast(`Class materials saved for ${r.fullName || r.sc}`); render(); } });
 }
 
 // ---------- bấm vào tên: học viên mở hồ sơ lớp, giáo viên / agency liệt kê học viên của họ ----------

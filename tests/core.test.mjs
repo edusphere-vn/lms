@@ -483,3 +483,23 @@ test("perf-chart: progress series and skill gains", () => {
   assert.ok(PC.levelLines(spec, 0, 100).length >= 3);
   assert.deepEqual(PC.progressSeries([{ rcNo: 0, scores: { Speaking: 10, Listening: 10, Pronunciation: 10, Vocabulary: 9, Grammar: 9 } }, { rcNo: 1, scores: { "Band Score": 5 } }], EV.evalSpec("IELTS_SP")).map((p) => p.no), [1]);   // other-scale score dropped
 });
+
+import * as CM from "../public/assets/class-materials-core.js";
+test("class materials: new classes use the current list, reported classes keep their copy", () => {
+  const st = { ES1: { classMaterials: [{ title: "Book", url: "https://x/book" }, { title: "T2 only", url: "https://x/t2", teacherId: "T2" }, { title: "bad", url: "http://x" }] }, ES2: { classMaterials: [{ title: "Book", url: "https://x/book" }, { title: "Words", url: "https://x/w" }] } };
+  const next = { scs: ["ES1"], teacherId: "T1" };
+  assert.deepEqual(CM.materialsOfSession(next, st), [{ title: "Book", url: "https://x/book" }]);
+  assert.deepEqual(CM.currentForSession({ scs: ["ES1", "ES2"], teacherId: "T2" }, st).map((m) => m.url), ["https://x/book", "https://x/t2", "https://x/w"]);
+  const saved = { ...next, attendance: { ES1: "Present" }, reportedAt: 1, materials: CM.snapshotOnSave(next, st) };
+  st.ES1.classMaterials = [{ title: "New book", url: "https://x/new" }];
+  assert.deepEqual(CM.materialsOfSession(saved, st), [{ title: "Book", url: "https://x/book" }]);
+  assert.deepEqual(CM.snapshotOnSave(saved, st), saved.materials);   // saving again keeps the first copy
+  assert.deepEqual(CM.materialsOfSession({ ...next, reportedAt: 1 }, st), []);   // reported before the feature: nothing
+  assert.deepEqual(CM.materialsOfSession(next, st), [{ title: "New book", url: "https://x/new" }]);
+});
+test("class materials: a teacher edit keeps other teachers' links", () => {
+  const all = [{ title: "A", url: "https://x/a" }, { title: "T2", url: "https://x/t2", teacherId: "T2" }, { title: "T1", url: "https://x/t1", teacherId: "T1" }];
+  const out = CM.mergeEdit(all, "T1", [{ title: "T1 new", url: "https://x/n", teacherId: "T1" }, { title: "dup", url: "https://x/t2" }, { title: "bad", url: "ftp://x" }]);
+  assert.deepEqual(out.map((m) => m.url), ["https://x/t2", "https://x/n"]);
+  assert.deepEqual(CM.mergeEdit(all, "", [all[0]]).map((m) => m.url), ["https://x/a"]);   // admin edits the whole list
+});

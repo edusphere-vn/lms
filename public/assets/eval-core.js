@@ -1,7 +1,6 @@
 // Đánh giá cuối mỗi RC (theo mẫu file báo cáo gốc): tiêu chí theo khóa, tổng điểm hoặc Band, cấp độ, lời nhận xét. Không dùng DOM, kiểm thử bằng node.
 import { COURSES, RUBRICS } from "./defaults.js";
 
-export const ESL_CRITERIA = ["Speaking", "Listening", "Pronunciation", "Vocabulary", "Grammar"];
 // Khoảng điểm của từng tiêu chí (/20) quy ra CEFR, lấy từ bảng ở cuối mỗi RC trong file gốc
 export const CEFR_CRITERION_RANGES = [["A0", 0, 4], ["A1", 5, 8], ["A2", 9, 11], ["B1", 12, 14], ["B2", 15, 16], ["C1", 17, 18], ["C2", 19, 20]];
 export const EVAL_STATUS = { Draft: ["Draft", "info"], Submitted: ["Waiting for approval", "warn"], Approved: ["Approved", "ok"] };

@@ -1,41 +1,20 @@
 // Homework on screen: question-set editor, "assign to a class" dialog, the teacher's Homework page (check and return)
 // and the student's Homework page (do, hand in, see the result). Storage rules are in hw-core.js.
-import { API_BASE, collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "./firebase.js";
-import { callApi } from "./data.js";
+import { collection, doc, getDoc, query, setDoc, updateDoc, where } from "./firebase.js";
+import { callApi, docs, uploadImage, imageUrl } from "./data.js";
 import { cleanSet, publicOf, ITEM_TYPES, typeName, needsPhoto, hwState, STATE_LABEL, defaultDue, subId } from "./hw-core.js";
 import { shrinkImage } from "./proof.js";
-import { h, dmy, pill, toast, norm, safeUrl, todayIso } from "./dom.js";
+import { readDraft, keepDraft, dropDraft } from "./local-draft.js";
+import { h, dmy, pill, toast, norm, safeUrl, todayIso, plural, dialogEl } from "./dom.js";
 
 // ---------- shared ----------
-function dialog() {
-  let dlg = document.getElementById("hwDialog");
-  if (!dlg) { dlg = h("dialog", { id: "hwDialog", class: "class-mat-dialog hw-dialog" }); document.body.append(dlg); }
-  return dlg;
-}
+const dialog = () => dialogEl("hwDialog", "class-mat-dialog hw-dialog");
 const show = (dlg) => { if (!dlg.open) dlg.showModal(); };
 const label = (text, el) => h("label", { class: "fld" }, h("span", {}, text), el);
 
-export async function uploadHwPhoto(user, sessionId, blob) {
-  const res = await fetch(API_BASE + "/api/homework/photo", { method: "POST", headers: { authorization: `Bearer ${await user.getIdToken()}`, "content-type": blob.type || "image/jpeg", "x-session-id": sessionId }, body: blob });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-  return data;
-}
-const photoUrls = new Map();
-export function hwPhotoUrl(user, sessionId, sc, key) {
-  const k = key || `${sessionId}_${sc}`;
-  if (photoUrls.has(k)) return photoUrls.get(k);
-  const p = (async () => {
-    const res = await fetch(API_BASE + "/api/homework/photo-get", { method: "POST", headers: { authorization: `Bearer ${await user.getIdToken()}`, "content-type": "application/json" }, body: JSON.stringify({ sessionId, sc }) });
-    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Error ${res.status}`); }
-    return URL.createObjectURL(await res.blob());
-  })();
-  photoUrls.set(k, p); p.catch(() => photoUrls.delete(k));
-  return p;
-}
 function photoImg(user, sessionId, sc, key) {
   const img = h("img", { class: "hw-photo", alt: "Photo of written work" }), a = h("a", { href: "#", class: "hw-photo-link", target: "_blank", rel: "noopener" }, img);
-  hwPhotoUrl(user, sessionId, sc, key).then((u) => { img.src = u; a.href = u; }).catch((e) => a.replaceChildren(h("span", { class: "note" }, e.message)));
+  imageUrl(user, "/api/homework/photo-get", { sessionId, sc }, key).then((u) => { img.src = u; a.href = u; }).catch((e) => a.replaceChildren(h("span", { class: "note" }, e.message)));
   return a;
 }
 
@@ -103,7 +82,7 @@ export function openAssign({ db, session, sets, teacherId = "", courses = [], na
     const q = norm(search.value), shown = sets.filter((x) => !q || norm(`${x.title} ${x.courseId || ""} ${x.level || ""}`).includes(q)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     box.replaceChildren(...(shown.length ? shown.map((x) => h("label", { class: "hw-pick" + (x.id === picked ? " on" : ""), "data-hw-pick": x.id },
       h("input", { type: "radio", name: "hwPick", checked: x.id === picked, onchange: () => { picked = x.id; paint(); } }),
-      h("span", { class: "hw-pick-main" }, h("b", {}, x.title), h("span", { class: "note" }, [`${(x.items || []).length} questions`, x.courseId, x.level, x.teacherId && x.teacherId !== teacherId ? "by another teacher" : null].filter(Boolean).join(" · "))),
+      h("span", { class: "hw-pick-main" }, h("b", {}, x.title), h("span", { class: "note" }, [plural((x.items || []).length, "question"), x.courseId, x.level, x.teacherId && x.teacherId !== teacherId ? "by another teacher" : null].filter(Boolean).join(" · "))),
       x.teacherId === teacherId || !teacherId ? h("button", { type: "button", class: "linkbtn", onclick: (e) => { e.preventDefault(); openSetEditor({ db, set: x, teacherId, courses, onSaved: (n) => { Object.assign(x, n); openAssign({ db, session, sets, teacherId, courses, names, onSaved }); } }); } }, "Edit") : null))
       : [h("p", { class: "note" }, sets.length ? "Nothing matches." : "No homework yet. Make the first one.")]));
   };
@@ -149,15 +128,30 @@ function answerView(it, i, sub, { showRight = false } = {}) {
     mark === true ? pill("Right", "emerald") : mark === false ? pill("Wrong", "rose") : null), body);
 }
 
+// The question sets as cards. teacherId "" = the centre (admin), who can edit every set; a teacher edits only their own.
+export function renderSets(el, { db, teacherId = "", courses, sets, teachers = {}, hint = "", onChange = () => {} }) {
+  const again = () => { onChange(); renderSets(el, { db, teacherId, courses, sets, teachers, hint, onChange }); };
+  const edit = (set) => openSetEditor({ db, set, teacherId, courses, onSaved: (n) => { if (set) Object.assign(set, n); else sets.unshift(n); again(); } });
+  const owner = (x) => (x.teacherId === teacherId ? null : h("span", { class: "note" }, x.teacherId ? `By ${teachers[x.teacherId] || "another teacher"}` : "From the centre"));
+  const card = (x) => h("div", { class: "material-card", "data-set": x.id },
+    h("div", { class: "spread" }, pill(plural((x.items || []).length, "question"), "blue"), h("span", { class: "note" }, x.courseId || "All courses")),
+    h("div", {}, h("h4", { class: "card-name" }, x.title), h("p", { class: "note" }, [...new Set((x.items || []).map((it) => typeName(it.t)))].join(", "))),
+    h("div", { class: "spread" }, !teacherId || x.teacherId === teacherId ? h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-edit-set": x.id, onclick: () => edit(x) }, "Edit") : null, owner(x)));
+  el.replaceChildren(h("div", { class: "page-toolbar" }, h("span", { class: "note" }, hint), h("button", { type: "button", class: "btn btn-primary btn-xs", id: "hwNewSetPage", onclick: () => edit(null) }, "+ New homework")),
+    sets.length ? h("div", { class: "materials-grid", id: "hwSets" }, [...sets].sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0)).map(card)) : h("div", { class: "card note", id: "hwSets" }, "No homework yet. Make the first one, then give it to any class."));
+}
+
 // ---------- teacher page ----------
 // ctx: { db, user, teacherId, sessions, nameOf, courses, sets (array, shared and mutated), onChange }
 export async function renderTeacherHomework(el, ctx) {
   const { db, user, teacherId, nameOf } = ctx;
   el.replaceChildren(h("p", { class: "note" }, "Loading homework..."));
-  const subs = (await getDocs(query(collection(db, "hw_subs"), where("teacherId", "==", teacherId)))).docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.submittedAt);
+  const subs = (await docs(query(collection(db, "hw_subs"), where("teacherId", "==", teacherId)))).filter((x) => x.submittedAt), sent = new Set(subs.map((x) => x.id));
+  // homework given but not handed in, longest overdue first
+  const missing = (ctx.sessions || []).filter((s) => s.hw?.id).flatMap((s) => (s.scs || []).filter((sc) => !sent.has(subId(s.id, sc))).map((sc) => ({ s, sc }))).sort((a, b) => (a.s.hw.due || "").localeCompare(b.s.hw.due || ""));
   let tab = "check", open = null;
   const chips = h("div", { class: "chips", id: "hwChips" }), body = h("div", {});
-  const counts = () => ({ check: subs.filter((x) => x.status !== "returned").length, done: subs.filter((x) => x.status === "returned").length, sets: ctx.sets.length });
+  const counts = () => ({ check: subs.filter((x) => x.status !== "returned").length, missing: missing.length, done: subs.filter((x) => x.status === "returned").length, sets: ctx.sets.length });
   function subRow(x) {
     const st = x.status === "returned" ? ["Checked", "emerald"] : ["To check", "amber"];
     const row = h("div", { class: "rep-row" + (open === x.id ? " open" : ""), "data-sub": x.id },
@@ -181,22 +175,18 @@ export async function renderTeacherHomework(el, ctx) {
         x.photo?.key ? photoImg(user, x.sessionId, x.sc, x.photo.key) : null),
       h("div", { class: "hw-grade" }, label("Score", score), label("Comment", comment), h("div", { class: "rep-actions" }, msg, ret)));
   }
-  function setsView() {
-    const add = h("button", { type: "button", class: "btn btn-primary btn-xs", id: "hwNewSetPage", onclick: () => openSetEditor({ db, teacherId, courses: ctx.courses, onSaved: (n) => { ctx.sets.unshift(n); paint(); } }) }, "+ New homework");
-    const mine = [...ctx.sets].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    return [h("div", { class: "page-toolbar" }, h("span", { class: "note" }, "Your homework and the centre's. Make one, then give it to any class from Class reports."), add),
-      h("div", { class: "hw-set-grid", id: "hwSets" }, mine.length ? mine.map((x) => h("div", { class: "material-card", "data-set": x.id },
-        h("div", { class: "spread" }, pill(`${(x.items || []).length} questions`, "blue"), h("span", { class: "mono note" }, x.courseId || "All courses")),
-        h("h4", { class: "hw-set-title" }, x.title), h("p", { class: "note" }, [...new Set((x.items || []).map((it) => typeName(it.t)))].join(", ")),
-        x.teacherId === teacherId ? h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-edit-set": x.id, onclick: () => openSetEditor({ db, set: x, teacherId, courses: ctx.courses, onSaved: (n) => { Object.assign(x, n); paint(); } }) }, "Edit") : h("span", { class: "note" }, x.teacherId ? "By another teacher" : "From the centre")))
-        : [h("div", { class: "card empty" }, h("p", { class: "note" }, "No homework yet."))])];
+  const missingRow = ({ s, sc }) => h("div", { class: "rep-row hw-miss", "data-hw-missing": subId(s.id, sc) }, h("span", {}, h("b", {}, nameOf(sc)), h("span", { class: "note" }, ` ${s.hw.title}`)),
+    h("span", { class: "note mono" }, `Due ${dmy(s.hw.due)}`), s.hw.due < todayIso() ? pill("Late", "rose") : pill("Waiting", "slate"));
+  function paintChips() {
+    const c = counts();
+    chips.replaceChildren(...[["check", "To check"], ["missing", "Not handed in"], ["done", "Checked"], ["sets", "Question sets"]].map(([k, l]) => h("button", { type: "button", class: "chip" + (tab === k ? " on" : ""), "data-hw-tab": k, onclick: () => { tab = k; open = null; paint(); } }, l, " ", h("span", { class: "count" }, String(c[k])))));
   }
   function paint() {
-    const c = counts();
-    chips.replaceChildren(...[["check", "To check"], ["done", "Checked"], ["sets", "My homework"]].map(([k, l]) => h("button", { type: "button", class: "chip" + (tab === k ? " on" : ""), "data-hw-tab": k, onclick: () => { tab = k; open = null; paint(); } }, l, " ", h("span", { class: "count" }, String(c[k])))));
-    if (tab === "sets") { body.replaceChildren(...setsView()); return; }
+    paintChips();
+    if (tab === "sets") { renderSets(body, { db, teacherId, courses: ctx.courses, sets: ctx.sets, hint: "Your homework and the centre's. Make one, then give it to any class from Class reports.", onChange: paintChips }); return; }
+    if (tab === "missing") { body.replaceChildren(h("div", { class: "rep-list", id: "hwMissing" }, missing.length ? missing.map(missingRow) : h("p", { class: "note table-empty" }, "Everyone has handed in their homework."))); return; }
     const list = subs.filter((x) => (tab === "check") === (x.status !== "returned")).sort((a, b) => (tab === "check" ? a.submittedAt - b.submittedAt : (b.returnedAt || 0) - (a.returnedAt || 0)));
-    body.replaceChildren(h("div", { class: "rep-list", id: "hwSubs" }, ...(list.length ? list.map(subRow) : [h("div", { class: "card empty" }, h("p", { class: "note" }, tab === "check" ? "Nothing to check. Handed-in homework shows here." : "Nothing checked yet."))])));
+    body.replaceChildren(h("div", { class: "rep-list", id: "hwSubs" }, ...(list.length ? list.map(subRow) : [h("p", { class: "note table-empty" }, tab === "check" ? "Nothing to check. Handed-in homework shows here." : "Nothing checked yet.")])));
   }
   el.replaceChildren(h("div", { class: "page-toolbar" }, chips), body); paint();
   return { toCheck: () => counts().check };
@@ -205,10 +195,10 @@ export async function renderTeacherHomework(el, ctx) {
 // ---------- student page ----------
 // ctx: { db, user, sc, sessions, teachers }
 export async function loadStudentSubs(db, sc) {
-  return (await getDocs(query(collection(db, "hw_subs"), where("sc", "==", sc)))).docs.map((d) => ({ id: d.id, ...d.data() }));
+  return docs(query(collection(db, "hw_subs"), where("sc", "==", sc)));
 }
 export const studentTodo = (sessions, subs, sc, today = todayIso()) =>
-  sessions.filter((s) => s.hw?.id && ["todo", "late"].includes(hwState(s, subs.find((x) => x.id === subId(s.id, sc)), today))).length;
+  sessions.filter((s) => s.hw?.id && ["todo", "late"].includes(hwState(s, subs.find((x) => x.id === subId(s.id, sc)), today)));
 export async function renderStudentHomework(el, ctx) {
   const { db, user, sc, sessions, teachers = {} } = ctx, today = todayIso();
   el.replaceChildren(h("p", { class: "note" }, "Loading homework..."));
@@ -236,7 +226,7 @@ export async function renderStudentHomework(el, ctx) {
       set.items.map((it, i) => answerView(it, i, sub)), sub.photo?.key ? photoImg(user, s.id, sc, sub.photo.key) : null, again);
   }
   function form(s, set, sub) {
-    const msg = h("span", { class: "note", role: "status" }), answers = { ...(sub?.answers || {}) };
+    const msg = h("span", { class: "note", role: "status" }), draftKey = `hw-${subId(s.id, sc)}`, answers = { ...(sub?.answers || {}), ...readDraft(draftKey) };
     let photoKey = sub?.photo?.key || "";
     const photoBox = h("div", { class: "hw-photo-box" }, photoKey ? photoImg(user, s.id, sc, photoKey) : null);
     const fields = set.items.map((it, i) => {
@@ -248,7 +238,7 @@ export async function renderStudentHomework(el, ctx) {
       if (it.t === "photo") {
         const file = h("input", { type: "file", accept: "image/*", capture: "environment", "data-hw-photo": s.id, hidden: true, onchange: async () => {
           const f = file.files?.[0]; if (!f) return; msg.className = "note"; msg.textContent = "Sending the photo...";
-          try { const small = await shrinkImage(f, { target: 150 * 1024, maxSide: 1600 }); const p = await uploadHwPhoto(user, s.id, small); photoKey = p.key; photoBox.replaceChildren(photoImg(user, s.id, sc, p.key)); msg.textContent = "Photo added."; }
+          try { const small = await shrinkImage(f, { target: 150 * 1024, maxSide: 1600 }); const p = await uploadImage(user, "/api/homework/photo", s.id, small); photoKey = p.key; photoBox.replaceChildren(photoImg(user, s.id, sc, p.key)); msg.textContent = "Photo added."; }
           catch (err) { msg.className = "msg err"; msg.textContent = "Photo not sent: " + err.message; }
         } });
         input = h("div", {}, file, h("button", { type: "button", class: "btn btn-secondary btn-xs", onclick: () => file.click() }, "Take or choose a photo"), photoBox);
@@ -260,13 +250,13 @@ export async function renderStudentHomework(el, ctx) {
       send.disabled = true; msg.className = "note"; msg.textContent = "Handing in...";
       try {
         const out = await callApi(user, "/api/homework/submit", { sessionId: s.id, answers });
-        const fresh = await loadStudentSubs(db, sc); subs.splice(0, subs.length, ...fresh);
+        dropDraft(draftKey); const fresh = await loadStudentSubs(db, sc); subs.splice(0, subs.length, ...fresh);
         toast(out.auto?.total ? `Handed in. Quiz: ${out.auto.right}/${out.auto.total} right.` : "Handed in."); ctx.onChange?.(); paint();
       } catch (err) { msg.className = "msg err"; msg.textContent = "Not handed in: " + err.message; send.disabled = false; }
     } }, "Hand in");
-    return h("div", { class: "hw-form" }, set.note ? h("p", { class: "note" }, set.note) : null, fields, h("div", { class: "rep-actions" }, msg, send));
+    return h("div", { class: "hw-form", oninput: () => keepDraft(draftKey, answers) }, set.note ? h("p", { class: "note" }, set.note) : null, fields, h("div", { class: "rep-actions" }, msg, send));
   }
-  function paint() { box.replaceChildren(...(list.length ? list.map(row) : [h("div", { class: "card empty" }, h("p", { class: "note" }, "No homework yet. When your teacher gives homework, it shows here."))])); }
+  function paint() { box.replaceChildren(...(list.length ? list.map(row) : [h("p", { class: "note table-empty" }, "No homework yet. When your teacher gives homework, it shows here.")])); }
   el.replaceChildren(box); paint();
-  return { todo: () => list.filter((s) => ["todo", "late"].includes(hwState(s, subOf(s), today))).length };
+  return { todo: () => studentTodo(sessions, subs, sc, today) };
 }

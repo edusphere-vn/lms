@@ -1,5 +1,5 @@
 // Hàm đọc dữ liệu và gọi Worker dùng chung cho mọi trang (không dựng DOM).
-import { getDocs, writeBatch, API_BASE } from "./firebase.js";
+import { collection, getDocs, writeBatch, API_BASE } from "./firebase.js";
 
 // Ảnh chụp Firestore thành mảng object; key là tên trường giữ mã tài liệu (mặc định "id").
 export const rowsOf = (snap, key = "id") => snap.docs.map((d) => ({ [key]: d.id, ...d.data() }));
@@ -33,10 +33,23 @@ export async function requireClaim(user, role, key) {
   return claims;
 }
 
-// Gọi Worker (POST JSON, kèm ID token). Lỗi thì ném Error với thông báo tiếng Việt từ Worker.
-export async function callApi(user, path, body, { refreshToken = false } = {}) {
-  const res = await fetch(API_BASE + path, { method: "POST", headers: { authorization: `Bearer ${await user.getIdToken(refreshToken)}`, "content-type": "application/json" }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-  return data;
+// Gọi Worker kèm ID token. body là object (gửi JSON) hoặc Blob ảnh (gửi nguyên). Lỗi thì ném Error với thông báo từ Worker.
+async function workerFetch(user, path, body, { refreshToken = false, headers = {} } = {}) {
+  const raw = body instanceof Blob;
+  const res = await fetch(API_BASE + path, { method: "POST", headers: { authorization: `Bearer ${await user.getIdToken(refreshToken)}`, "content-type": raw ? body.type || "image/jpeg" : "application/json", ...headers }, body: raw ? body : JSON.stringify(body) });
+  if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Error ${res.status}`); }
+  return res;
 }
+export const callApi = async (user, path, body, opts) => (await workerFetch(user, path, body, opts)).json().catch(() => ({}));
+export const uploadImage = async (user, path, sessionId, blob) => (await workerFetch(user, path, blob, { headers: { "x-session-id": sessionId } })).json();
+// Ảnh riêng tư đọc qua Worker, giữ lại object URL đến khi đóng trang.
+const imageUrls = new Map();
+export function imageUrl(user, path, body, key) {
+  if (!imageUrls.has(key)) {
+    const p = workerFetch(user, path, body).then((res) => res.blob()).then((b) => URL.createObjectURL(b));
+    imageUrls.set(key, p); p.catch(() => imageUrls.delete(key));
+  }
+  return imageUrls.get(key);
+}
+// config/* thành { [khóa]: dữ liệu }; không đọc được thì coi như chưa cấu hình.
+export const loadConfig = async (db) => Object.fromEntries((await soft(docs(collection(db, "config")), [])).map((c) => [c.id, c]));

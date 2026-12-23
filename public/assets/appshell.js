@@ -1,6 +1,16 @@
-// Khung giao diện chung cho mọi vai trò: thanh bên (thương hiệu, thẻ người dùng, điều hướng theo nhóm), thanh trên (breadcrumb + tiêu đề) và vùng nội dung.
+// Khung giao diện chung cho mọi vai trò: thanh bên (thương hiệu, thẻ người dùng, điều hướng theo nhóm, đổi mật khẩu, đăng xuất), thanh trên (tiêu đề) và vùng nội dung.
 // Mỗi trang (view-section) được vẽ một lần rồi chỉ ẩn/hiện, trừ trang đặt refresh:true thì vẽ lại mỗi lần mở.
-import { h, initials } from "./dom.js";
+import { auth, signOut } from "./firebase.js";
+import { openPasswordDialog } from "./account.js";
+import { h, initials, todayIso, dayName, shortDate } from "./dom.js";
+
+const leave = () => signOut(auth);
+// The page could not start: say why, and always leave a way out.
+export function showStartError(root, e) {
+  const text = ["unavailable", "auth/network-request-failed"].includes(e.code) ? "No connection to the server. Check your internet, then try again." : "Could not load: " + (e.code || e.message);
+  root.replaceChildren(h("div", { class: "card start-error" }, h("p", { class: "msg err", role: "alert" }, text), h("div", { class: "page-actions" },
+    h("button", { class: "btn btn-primary", type: "button", onclick: () => location.reload() }, "Try again"), h("button", { class: "btn btn-secondary", id: "out", type: "button", onclick: leave }, "Sign out"))));
+}
 
 // Biểu tượng menu (lấy từ file mẫu)
 const ICONS = {
@@ -24,20 +34,17 @@ export function icon(name, size) {
 }
 
 // groups: [{ label, sub, items: [{ key, label, title, icon, badgeKind, refresh, hidden, navAs, onLeave, render(el, api, alive) }] }]
-// theme: "blue" (admin, giáo viên) hoặc mặc định indigo (học viên, agency) như file mẫu.
-export function mountAppShell({ root, brandSub, identity, groups, onSignOut, topRight, banner, hero, initial, theme, footerNote, crumb }) {
-  if (theme) document.body.dataset.theme = theme;
+export function mountAppShell({ root, brandSub, identity, groups, topRight, hero, initial }) {
   const items = groups.flatMap((g) => g.items), byKey = Object.fromEntries(items.map((i) => [i.key, i]));
   const pages = {}, rendered = new Set(), badges = {}, seq = {};
-  const crumbRoot = h("span", {}, identity.portal), crumbPage = h("span", {}), title = h("h1", { class: "topbar-title" });
+  const title = h("h1", { class: "topbar-title" });
   const backdrop = h("div", { class: "sidebar-backdrop", onclick: () => toggle(false) });
   const navBtn = (i, sub) => h("button", { type: "button", class: "nav-item" + (sub ? " nav-sub-item" : ""), "data-nav": i.key, "data-tab": i.key, onclick: () => show(i.key) },
     i.icon && !sub ? icon(i.icon) : null, i.label, h("span", { class: "nav-badge " + (i.badgeKind || "amber"), "data-badge": i.key, hidden: true }));
-  const roleCard = identity.name ? h("div", { class: "sidebar-role-card" }, h("div", { class: "role-avatar" }, initials(identity.name)),
-    h("div", { style: "min-width:0" }, h("div", { class: "role-name", style: "font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, identity.name),
+  const roleCard = identity ? h("div", { class: "sidebar-role-card" }, h("div", { class: "role-avatar" }, initials(identity.name)),
+    h("div", { class: "grow" }, h("div", { class: "role-name ellipsis" }, identity.name),
       h("div", { class: "role-sub" }, identity.sub || ""))) : null;
-  const signOut = h("button", { class: "btn btn-secondary btn-xs", id: "out", type: "button", onclick: onSignOut }, "Sign out");
-  const footer = h("div", { class: "sidebar-footer" }, h("span", { class: "footer-who" }, roleCard ? "" : `Signed in as ${(identity.who || identity.portal || "").toLowerCase()}`), signOut);
+  const footer = h("div", { class: "sidebar-footer" }, h("button", { class: "linkbtn", id: "changePassword", type: "button", onclick: openPasswordDialog }, "Change password"), h("button", { class: "btn btn-secondary btn-xs", id: "out", type: "button", onclick: leave }, "Sign out"));
   const sidebar = h("aside", { class: "sidebar", "aria-label": "Main menu" },
     h("div", { class: "sidebar-brand" }, h("a", { class: "brand-lockup", href: "#", onclick: (e) => { e.preventDefault(); show(initial || items[0].key); } }, h("div", { class: "brand-mark" }, "E"), h("div", {}, h("span", { class: "brand-name" }, "Edusphere"), h("span", { class: "brand-sub" }, brandSub))),
       h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Close menu", onclick: () => toggle(false) }, "✕")),
@@ -47,7 +54,7 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
   const host = h("main", { class: "main-content", id: "main" });
   const right = h("div", { class: "topbar-right", id: "topRight" });
   const wrapper = h("div", { class: "main-wrapper" },
-    h("header", { class: "topbar" }, h("div", { class: "topbar-inner" }, h("div", { class: "topbar-left" }, h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Open menu", onclick: () => toggle(true) }, "☰"), h("div", { style: "min-width:0" }, h("div", { class: "breadcrumb" }, crumbRoot, h("span", {}, "/"), crumbPage), title)), right), banner || null), host);
+    h("header", { class: "topbar" }, h("div", { class: "topbar-inner" }, h("div", { class: "topbar-left" }, h("button", { class: "mobile-menu-btn", type: "button", "aria-label": "Open menu", onclick: () => toggle(true) }, "☰"), title), right)), host);
   root.replaceChildren(h("div", { class: "app-shell" }, backdrop, sidebar, wrapper));
   if (hero) host.append(hero);   // thanh thông tin cố định đầu trang (vd. thẻ học viên)
   for (const i of items) { pages[i.key] = h("section", { class: "view-section", "data-page": i.key, id: "view-" + i.key }); host.append(pages[i.key]); }
@@ -65,13 +72,12 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
     if (api.current && api.current !== key) { const prev = byKey[api.current]; prev.onLeave?.(); if (prev.refresh) { seq[prev.key] = (seq[prev.key] || 0) + 1; pages[prev.key].replaceChildren(); rendered.delete(prev.key); } }   // trang vẽ lại mỗi lần mở thì dọn khi rời đi (tránh trùng id với trang khác)
     const navKey = (typeof item.navAs === "function" ? item.navAs() : item.navAs) || key;   // trang ẩn (vd. hồ sơ lớp) sáng mục menu của trang cha
     for (const i of items) { pages[i.key].classList.toggle("active", i.key === key); const b = sidebar.querySelector(`[data-nav="${i.key}"]`); if (b) { b.classList.toggle("active", i.key === navKey); b.setAttribute("aria-current", String(i.key === navKey)); } }
-    crumbPage.textContent = item.crumb || item.label.replace(/^\d+\.\s*/, ""); title.textContent = item.title || item.label; toggle(false);
+    title.textContent = item.title || item.label; toggle(false);
     try { history.replaceState(null, "", location.pathname + location.search + "#" + key); } catch { /* khong sao */ }
     window.scrollTo?.(0, 0);
     for (const b of right.querySelectorAll("[data-goto]")) b.hidden = b.dataset.goto === key;
+    api.current = key;   // đặt trước khi vẽ: trang vẽ chậm không được ghi đè trang mở sau nó
     if (item.refresh || !rendered.has(key)) { rendered.add(key); await paint(key); }
-    api.current = key;
-    for (const b of right.querySelectorAll("[data-goto]")) b.hidden = b.dataset.goto === key;
   }
   // vẽ lại một trang (kể cả trang đang ẩn) hoặc đánh dấu để lần mở sau vẽ lại
   function refresh(key = api.current) { if (key === api.current) return paint(key); rendered.delete(key); }
@@ -83,8 +89,5 @@ export function mountAppShell({ root, brandSub, identity, groups, onSignOut, top
   return api;
 }
 
-// Ô "Hôm nay: CN, 29/11/2026" ở góc phải thanh trên (như file mẫu)
-export function todayChip() {
-  const d = new Date(), wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()], mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
-  return h("span", { class: "today-chip" }, `${wd}, ${mon} ${d.getDate()}`);
-}
+// "Wed, Dec 23" on the right of the top bar (Vietnam date, like every class time)
+export const todayChip = () => h("span", { class: "today-chip" }, `${dayName(todayIso())}, ${shortDate(todayIso())}`);

@@ -12,21 +12,40 @@ export function demoSession({ student, date, time, teacherId, minutes }) {
   const sc = student.sc, len = Number(minutes) || Number(student.minutes) || 25;
   return { id: `${sc}_${date}_${hhmm(time)}_demo`, data: { date, time, minutes: len, teacherId, scs: [sc], agencyIds: student.agencyId ? [student.agencyId] : [], attendance: {}, rcNo: null, rcSeq: null, rc: {}, flags: [], kind: "demo", source: "demo" } };
 }
-// Giáo viên chỉ đọc được học viên có tên trong teacherIds, nên tạo buổi demo phải gắn giáo viên vào học viên (kèm tên để học viên/agency thấy).
-export const teacherLink = (teacherId, teacherName) => ({ teacherId, teacherName: teacherName || teacherId });
 
+// Một gói học (enrollments). Id theo học viên + ngày bắt đầu.
+const packageOf = ({ student, courseId, teacherId, teacherName, minutes, sessions, startDate, endDate, kind, source }) => {
+  const n = Number(sessions) || 0;
+  return { id: `${student.sc}_${startDate}`, data: { sc: student.sc, packageSc: student.sc, courseId, agencyId: student.agencyId || "", teacherId, teacherName: teacherName || teacherId, minutes, ...(n ? { sessions: n } : {}), startDate, ...(endDate ? { endDate } : {}), kind, status: "OnGoing", flags: [], source } };
+};
+const lengthOf = (student, minutes) => Number(minutes) || Number(student.minutes) || 25;
 // Chốt đăng ký: học viên demo thành chính thức, tạo gói học đầu tiên (vào danh sách Enrolled).
-export function enrollPlan({ student, courseId, teacherId, teacherName, minutes, sessions, startDate, now = Date.now() }) {
-  const sc = student.sc, len = Number(minutes) || Number(student.minutes) || 25, n = Number(sessions) || 0;
+export function enrollPlan({ student, now = Date.now(), ...pkg }) {
+  const minutes = lengthOf(student, pkg.minutes);
   return {
-    student: { stage: "enrolled", status: "Active", isNew: false, minutes: len, enrolledAt: now },
-    enrollment: { id: `${sc}_${startDate}`, data: { sc, packageSc: sc, courseId, agencyId: student.agencyId || "", teacherId, teacherName: teacherName || teacherId, minutes: len, ...(n ? { sessions: n } : {}), startDate, kind: "New", status: "OnGoing", flags: [], source: "demo-convert" } },
+    student: { stage: "enrolled", status: "Active", isNew: false, minutes, enrolledAt: now },
+    enrollment: packageOf({ ...pkg, student, minutes, kind: "New", source: "demo-convert" }),
   };
 }
-export function validateEnroll({ courseId, teacherId, startDate }) {
+// Gia hạn: học viên đã đăng ký thêm gói mới; gói cũ (closeId) chuyển sang End nếu admin chọn.
+export function extendPlan({ student, closeId = "", now = Date.now(), ...pkg }) {
+  const minutes = lengthOf(student, pkg.minutes);
+  return {
+    student: { status: "Active", minutes },
+    enrollment: packageOf({ ...pkg, student, minutes, kind: "Extend", source: "extend" }),
+    close: closeId ? { id: closeId, data: { status: "End", statusAt: now } } : null,
+  };
+}
+// Ngày bắt đầu gợi ý của gói mới: hôm sau ngày kết thúc gói cũ, nhưng không sớm hơn hôm nay.
+export function nextStart(current, today) {
+  if (!current?.endDate || current.endDate < today) return today;
+  const d = new Date(current.endDate + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10);
+}
+export function validateEnroll({ courseId, teacherId, startDate, endDate }) {
   if (!courseId) return "Choose a course.";
   if (!teacherId) return "Choose a teacher.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate || "")) return "Choose a start date.";
+  if (endDate && endDate < startDate) return "The end date is before the start date.";
   return "";
 }
 

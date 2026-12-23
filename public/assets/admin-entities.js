@@ -2,14 +2,14 @@
 // form thêm/sửa, xóa (kèm chuyển dữ liệu liên quan), tạo tài khoản và đặt lại mật khẩu (qua Worker).
 // Bấm tên học viên mở Hồ sơ lớp; bấm tên giáo viên / agency mở ngăn kéo danh sách học viên của họ.
 import { auth, db, collection, getDocs, doc, getDoc, setDoc, query, where, arrayRemove, arrayUnion } from "./firebase.js";
-import { rowsOf, callApi, writeInBatches } from "./data.js";
+import { rowsOf, soft, callApi, writeInBatches } from "./data.js";
 import { openImport } from "./import-students.js";
 import { requestOpen } from "./dossiers-admin.js";
 import { slotsForName, DAYS, normName } from "./grid-core.js";
 import { MINUTE_OPTIONS, STAGES, stageOf, isDemo, DEMO_STATUS, demoStatusOf } from "./demo-core.js";
-import { PACKAGE_STATUSES, pkgStatus, isOverdueOngoing } from "./package-core.js";
-import { openDemoDialog, openEnrollDialog, openRescheduleDialog, openCancelDemoDialog } from "./admin-demo.js";
-import { h, dmy, pill, safeUrl, toast, todayIso, plural } from "./dom.js";
+import { PACKAGE_STATUSES, pkgStatus, pkgPill, isOngoing, isOverdueOngoing, currentPackage } from "./package-core.js";
+import { openDemoDialog, openEnrollDialog, openExtendDialog, openRescheduleDialog, openCancelDemoDialog } from "./admin-demo.js";
+import { h, dmy, pill, safeUrl, toast, todayIso, addDays, plural, copyText } from "./dom.js";
 import { MATERIAL_TYPES, typeLabel } from "./materials-view.js";
 import { openClassMaterials } from "./class-materials.js";
 
@@ -28,20 +28,20 @@ const ENTITIES = {
   students: { title: "Students", one: "student", coll: "students", id: "sc", role: "student", account: true, fields: [
     { k: "sc", label: "SC code", req: true }, { k: "fullName", label: "Full name", req: true },
     { k: "agencyId", label: "Agency", type: "select", options: () => [["", "—"], ...(cache.agencies || []).map((a) => [a.agencyId, a.name || a.agencyId])] },
-    { k: "meetLink", label: "Link Meet" },
+    { k: "meetLink", label: "Meet link" },
     { k: "stage", label: "Stage", type: "select", options: STAGES, def: "demo" },   // Demo: học thử, chưa vào danh sách Enrolled; "Chốt đăng ký" chuyển thành Enrolled
-    { k: "minutes", label: "Class length", type: "select", num: true, options: [["", "—"], ...MINUTE_OPTIONS.map((m) => [String(m), `${m} min`])] },
+    { k: "minutes", label: "Class length", type: "select", num: true, noFilter: true, options: [["", "—"], ...MINUTE_OPTIONS.map((m) => [String(m), `${m} min`])] },
     { k: "teacherIds", label: "Teachers", type: "teachers" },
     { k: "targetScore", label: "Target (e.g. IELTS 7.0)", hide: true }, { k: "objectives", label: "Goals in detail", type: "textarea", hide: true },
     { k: "status", label: "Status", type: "select", options: STATUS } ] },
   agencies: { title: "Agencies", one: "agency", coll: "agencies", id: "agencyId", role: "agency", account: true, fields: [
     { k: "agencyId", label: "Agency ID", req: true }, { k: "name", label: "Name", req: true }, { k: "contact", label: "Contact" }, { k: "commissionRate", label: "Agency commission (%), empty = 15", type: "number" } ] },
-  materials: { title: "Materials", one: "material", coll: "materials", id: "materialId", fields: [
-    { k: "materialId", label: "Material ID", req: true }, { k: "title", label: "Title", req: true }, { k: "url", label: "Link (https://...)", req: true },
+  materials: { title: "Materials", one: "material", coll: "materials", id: "materialId", autoId: "M", fields: [
+    { k: "title", label: "Title", req: true }, { k: "url", label: "Link (https://...)", req: true },
     { k: "courseId", label: "Course", type: "select", options: () => [["", "All courses"], ...(cache.courses || []).map((c) => [c.courseId, c.name || c.courseId])] },
     { k: "type", label: "Type", type: "select", options: [["", "—"], ...MATERIAL_TYPES] }, { k: "level", label: "Level / topic" }, { k: "forStudents", label: "Students can see it", type: "bool" }, { k: "note", label: "Note" } ] },
-  notices: { title: "News", one: "notice", coll: "notices", id: "noticeId", fields: [
-    { k: "noticeId", label: "Notice ID", req: true }, { k: "title", label: "Title", req: true }, { k: "content", label: "Message", type: "textarea", req: true },
+  notices: { title: "News", one: "notice", coll: "notices", id: "noticeId", autoId: "N", fields: [
+    { k: "title", label: "Title", req: true }, { k: "content", label: "Message", type: "textarea", req: true },
     { k: "target", label: "Send to", type: "select", options: [["all", "Everyone"], ["teacher", "Teachers"], ["student", "Students"], ["agency", "Agencies"]] }, { k: "active", label: "Showing", type: "bool", def: true } ] },
   courses: { title: "Courses", one: "course", coll: "courses", id: "courseId", fields: [
     { k: "courseId", label: "Course ID", req: true }, { k: "name", label: "Name", req: true },
@@ -52,6 +52,7 @@ const cache = {};     // cache[collection] = [docs]
 // Số trên menu: học viên Demo chưa vào danh sách Enrolled nên không tính.
 const badgeCount = (coll) => (cache[coll] || []).filter((r) => coll !== "students" || !isDemo(r)).length;
 const teacherName = (id) => (cache.teachers || []).find((t) => t.teacherId === id)?.name || id;
+let packages = {};     // gói học hiện tại của từng học viên: { [sc]: enrollment }
 let accounts = [];     // users/*
 let shell = null;      // khung giao diện (appshell), nhận từ trang khi vẽ
 const render = () => shell.refresh();   // vẽ lại trang đang mở (dùng sau khi lưu/xóa)
@@ -62,6 +63,12 @@ async function load(coll) {
   cache[coll].sort((a, b) => String(a[ENTITIES[coll]?.id] ?? "").localeCompare(String(b[ENTITIES[coll]?.id] ?? "")));
   if (coll === "students") for (const s of cache.students) s.stage = stageOf(s);   // học viên cũ chưa có giai đoạn = đã chính thức
 }
+async function loadPackages() {
+  const bySc = {}; for (const e of await soft(getDocs(collection(db, "enrollments")).then((x) => rowsOf(x)), [])) (bySc[e.sc] = bySc[e.sc] || []).push(e);
+  packages = Object.fromEntries(Object.entries(bySc).map(([sc, list]) => [sc, currentPackage(list)]));
+}
+// Học viên khớp tên hoặc mã (ô tìm nhanh trên thanh đầu trang); không có chữ thì trả về tất cả.
+export const studentRows = (text = "") => (cache.students || []).filter((s) => normName(`${s.fullName || ""} ${s.sc}`).includes(normName(text)));
 async function loadAccounts() { accounts = (await getDocs(collection(db, "users"))).docs.map((d) => ({ uid: d.id, ...d.data() })); }
 const accountFor = (ent, id) => accounts.find((u) => u.role === ent.role && u[ent.role === "teacher" ? "teacherId" : ent.role === "student" ? "sc" : "agencyId"] === id);
 
@@ -90,10 +97,10 @@ const LIST = {
   students: { head: "Students", desc: "Click a student to open their report", unit: "students", cols: [
     ["Student", (r, ent, acc) => [nameLink(ent, r, r.fullName || r.sc), h("div", { class: "cell-sub" }, [r.sc, acc?.username].filter(Boolean).join(" · "))]],
     ["Stage", (r) => isDemo(r) ? demoCell(r) : pill("Enrolled", "emerald")],
-    ["Length", (r) => r.minutes ? h("span", { class: "mono" }, `${r.minutes} min`) : h("span", { class: "note" }, "—")],
+    ["Package", (r) => packageCell(r)],
     ["Teachers", (r) => (r.teacherIds || []).map(teacherName).join(", ") || "—"],
     ["Agency", (r) => (cache.agencies || []).find((a) => a.agencyId === r.agencyId)?.name || r.agencyId || "—"],
-    ["Link Meet", (r) => r.meetLink ? h("a", { href: r.meetLink, target: "_blank", rel: "noopener", class: "pill pill-blue" }, "Open") : h("span", { class: "note" }, "None")],
+    ["Meet link", (r) => r.meetLink ? h("a", { href: r.meetLink, target: "_blank", rel: "noopener", class: "pill pill-blue" }, "Open") : h("span", { class: "note" }, "None")],
     ["Status", (r) => statusPill(r.status)] ] },
   agencies: { head: "Agencies", desc: "Click an agency to see the students it sent", unit: "agencies", cols: [
     ["Agency", (r, ent) => [nameLink(ent, r, r.name || r.agencyId), h("div", { class: "cell-sub" }, r.agencyId)]],
@@ -111,11 +118,26 @@ const LIST = {
     ["Status", (r) => r.forStudents ? pill("Students can see", "emerald") : pill("Teachers only", "slate")],
     ["Link", (r) => safeUrl(r.url) ? h("a", { href: r.url, target: "_blank", rel: "noopener", class: "btn btn-secondary btn-xs" }, "Open") : "—"] ] },
   notices: { head: "News", desc: "Notices for teachers, students and agencies", unit: "items", cols: [
-    ["Title", (r) => [h("div", { class: "cell-main" }, r.title || r.noticeId), h("div", { class: "cell-sub", style: "max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, r.content || "")]],
+    ["Title", (r) => [h("div", { class: "cell-main" }, r.title || r.noticeId), h("div", { class: "cell-sub" }, r.content || "")]],
     ["Audience", (r) => pill({ all: "Everyone", teacher: "Teachers", student: "Students", agency: "Agencies" }[r.target] || "Everyone", "blue")],
     ["Posted", (r) => r.createdAt ? dmy(new Date(r.createdAt.seconds ? r.createdAt.seconds * 1000 : r.createdAt).toISOString().slice(0, 10)) : "—"],
     ["Status", (r) => r.active === false ? pill("Hidden", "slate") : pill("Showing", "emerald")] ] },
 };
+// Gói học hiện tại: khóa học, thời lượng, ngày kết thúc; gói đang chạy mà đã quá hạn thì nhắc.
+const packageCell = (r) => { const p = packages[r.sc], len = r.minutes ? `${r.minutes} min` : "", today = todayIso();
+  if (!p) return len ? h("span", { class: "cell-sub" }, len) : h("span", { class: "note" }, "None");
+  const [label, tone] = pkgPill(p.status);
+  return [h("div", { class: "cell-main" }, p.courseId || "No course", " ", isOverdueOngoing(p, today) ? pill("Past end date", "rose") : isOngoing(p) ? null : pill(label, tone)), h("div", { class: "cell-sub" }, [len, p.endDate ? `ends ${dmy(p.endDate)}` : ""].filter(Boolean).join(", "))]; };
+const PACKAGE_FILTERS = [["ongoing", "On going"], ["soon", "Ends in 14 days"], ["overdue", "Past end date"], ["Hold", "On hold"], ["none", "No package"]];
+function packageMatches(r, key) {
+  const p = packages[r.sc], today = todayIso();
+  if (key === "none") return !p;
+  if (!p) return false;
+  return key === "ongoing" ? isOngoing(p) : key === "overdue" ? isOverdueOngoing(p, today) : key === "soon" ? isOngoing(p) && p.endDate >= today && p.endDate <= addDays(today, 14) : pkgStatus(p.status) === key;
+}
+// Trang khác hẹn trước bộ lọc rồi mở trang Students, vd. { pkg: "overdue" }
+let wantedFilter = null;
+export const requestStudents = (filter) => { wantedFilter = filter; };
 // Học viên demo: nhãn Demo kèm trạng thái lớp demo (chưa xếp / đã xếp / đã đổi lịch / đã hủy) và ngày giờ buổi demo.
 const demoCell = (r) => { const st = demoStatusOf(r), [t, k] = DEMO_STATUS[st];
   return [pill("Demo", "amber"), h("div", { class: "cell-sub", "data-demo-status": st || "none" }, pill(t, k), st && st !== "cancelled" && r.demoAt ? ` ${dmy(r.demoAt.slice(0, 10))} ${r.demoAt.slice(11)}` : "")]; };
@@ -134,22 +156,24 @@ const countPill = (ent, r) => h("button", { type: "button", class: "pill pill-bl
 // Trang danh mục (giáo viên, học viên, agency, khóa học, tài liệu, thông báo): hàng tìm kiếm + lọc, thẻ chứa bảng; bấm tên để mở hồ sơ hoặc ngăn kéo danh sách học viên
 async function renderEntity(main, key, alive) {
   const ent = ENTITIES[key], list = LIST[key];
-  await Promise.all([load(ent.coll), ent.coll === "students" ? Promise.all([load("agencies"), load("teachers"), load("courses")]) : null, ["teachers", "agencies"].includes(ent.coll) ? load("students") : null, ent.coll === "materials" ? load("courses") : null, ent.account ? loadAccounts() : null]);
+  await Promise.all([load(ent.coll), ent.coll === "students" ? Promise.all([load("agencies"), load("teachers"), load("courses"), loadPackages()]) : null, ["teachers", "agencies"].includes(ent.coll) ? load("students") : null, ent.coll === "materials" ? load("courses") : null, ent.account ? loadAccounts() : null]);
   if (!alive()) return;
   if (["teachers", "students", "agencies"].includes(ent.coll)) shell.setBadge(ent.coll, badgeCount(ent.coll));
   const cols = ent.fields.filter((f) => !f.hide);
   const rows = cache[ent.coll];
   // bo loc: o tim kiem (khong dau) + moi truong dang chon (select) la mot bo loc, rieng hoc vien co loc theo giao vien
   const search = h("input", { type: "search", id: "tblSearch", class: "input-control", placeholder: "Search name, code, login..." });
-  const filters = cols.filter((f) => f.type === "select").map((f) => { const opts = (typeof f.options === "function" ? f.options() : f.options).filter(([v]) => v !== "");
+  const filters = cols.filter((f) => f.type === "select" && !f.noFilter).map((f) => { const opts = (typeof f.options === "function" ? f.options() : f.options).filter(([v]) => v !== "");
     return { f, el: h("select", { "data-filter": f.k, class: "input-control" }, h("option", { value: "" }, `${f.label}: all`), opts.map(([v, l]) => h("option", { value: v }, l))) }; });
   const tfilter = ent.fields.some((f) => f.type === "teachers") ? h("select", { "data-filter": "teacherIds", class: "input-control" }, h("option", { value: "" }, "Teacher: all"), (cache.teachers || []).map((t) => h("option", { value: t.teacherId }, t.name || t.teacherId))) : null;
+  const pfilter = ent.coll === "students" ? h("select", { "data-filter": "package", class: "input-control" }, h("option", { value: "" }, "Package: all"), PACKAGE_FILTERS.map(([v, l]) => h("option", { value: v }, l))) : null;
+  if (pfilter && wantedFilter) { pfilter.value = wantedFilter.pkg || ""; wantedFilter = null; }
   const tbody = h("tbody", {}), count = h("span", { class: "pill pill-slate", id: "tblCount" });
   const paint = () => {
     const q = normName(search.value);
     const vis = rows.filter((r) => (!q || normName([r[ent.id], ...cols.map((f) => display(f, r[f.k])), accountFor(ent, r[ent.id])?.username].join(" ")).includes(q))
-      && filters.every(({ f, el }) => !el.value || String(r[f.k] ?? "") === el.value) && (!tfilter || !tfilter.value || (r.teacherIds || []).includes(tfilter.value)));
-    count.textContent = vis.length === rows.length ? `${rows.length} ${list.unit}` : `Showing ${vis.length}/${rows.length}`;
+      && filters.every(({ f, el }) => !el.value || String(r[f.k] ?? "") === el.value) && (!tfilter || !tfilter.value || (r.teacherIds || []).includes(tfilter.value)) && (!pfilter?.value || packageMatches(r, pfilter.value)));
+    count.textContent = vis.length === rows.length ? `${rows.length} ${list.unit}` : `${vis.length} of ${rows.length} ${list.unit}`;
     tbody.replaceChildren(...(vis.length ? vis.map((r) => {
       const acc = ent.account ? accountFor(ent, r[ent.id]) : null;
       return h("tr", { "data-id": r[ent.id] }, list.cols.map(([, cell]) => h("td", {}, cell(r, ent, acc))),
@@ -158,14 +182,15 @@ async function renderEntity(main, key, alive) {
           h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => openForm(ent, r) }, "Edit"),
           rowMenu(r[ent.id], [
             ...(ent.coll === "students" && isDemo(r) ? demoActions(r) : []),
+            ent.coll === "students" && !isDemo(r) ? h("button", { type: "button", "data-extend": r.sc, onclick: () => openExtendDialog({ db, dlg, student: r, current: packages[r.sc], teachers: cache.teachers || [], courses: cache.courses || [], reload: render }) }, "New package") : null,
             ent.coll === "students" ? h("button", { type: "button", "data-class-mats": r.sc, onclick: () => openStudentMaterials(r) }, `Class materials${(r.classMaterials || []).length ? ` (${r.classMaterials.length})` : ""}`) : null,
             ent.account ? h("button", { type: "button", "data-account": r[ent.id], onclick: () => openAccount(ent, r, acc) }, acc ? "Reset password" : "Create login") : null,
             h("button", { class: "danger", type: "button", "data-del": r[ent.id], onclick: () => openDelete(ent, r, acc) }, "Delete")])));
     }) : [h("tr", {}, h("td", { colspan: list.cols.length + 1, class: "table-empty" }, rows.length ? "Nothing matches the filters." : "Nothing here yet. Use the add button on the right to create the first one."))]));
   };
-  search.oninput = paint; for (const { el } of filters) el.onchange = paint; if (tfilter) tfilter.onchange = paint;
+  search.oninput = paint; for (const { el } of filters) el.onchange = paint; for (const el of [tfilter, pfilter]) if (el) el.onchange = paint;
   main.append(
-    h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, filters.map((x) => x.el), tfilter),
+    h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, filters.map((x) => x.el), tfilter, pfilter),
       h("div", { class: "actions" }, ent.coll === "students" ? h("button", { class: "btn btn-secondary", type: "button", id: "importBtn", onclick: () => openImport({ db, h, dlg, reload: render }) }, "Import from Excel/CSV") : null,
         h("button", { class: "btn btn-primary", type: "button", id: "add", onclick: () => openForm(ent) }, `+ Add ${ent.one}`))),
     h("div", { class: "card", "data-entity": ent.title }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, list.head), h("div", { class: "card-desc" }, list.desc)), count),
@@ -198,7 +223,7 @@ async function openRoster(ent, r) {
   const back = h("div", { class: "drawer-backdrop open", id: "rosterDrawer", onclick: (e) => { if (e.target === back) close(); } },
     h("div", { class: "drawer-panel", role: "dialog", "aria-modal": "true" },
       h("div", { class: "modal-header" }, h("div", {}, h("h3", { class: "modal-title" }, `Students of ${r.name || id}`), h("p", { class: "note" }, plural(list.length, "student"))), h("button", { class: "btn btn-xs btn-secondary", type: "button", id: "rosterClose", onclick: close }, "✕")),
-      h("div", { class: "modal-body", style: "flex:1;overflow:auto" }, list.length ? list.map((s) => h("div", { class: "action-item", "data-roster-sc": s.sc },
+      h("div", { class: "modal-body grow" }, list.length ? list.map((s) => h("div", { class: "action-item", "data-roster-sc": s.sc },
         h("div", {}, h("a", { class: "link-entity", href: "#", onclick: (e) => { e.preventDefault(); open(s.sc); } }, s.fullName || s.sc), h("div", { class: "note" }, [s.sc, courseOf[s.sc], ent.coll === "agencies" ? (s.teacherIds || []).map(teacherName).join(", ") : s.agencyId].filter(Boolean).join(" · "))),
         h("button", { class: "btn btn-soft btn-xs", type: "button", onclick: () => open(s.sc) }, "Open report"))) : h("p", { class: "note" }, "No students assigned yet.")),
       h("div", { class: "modal-footer" }, h("button", { class: "btn btn-secondary", type: "button", onclick: close }, "Close"))));
@@ -206,6 +231,8 @@ async function openRoster(ent, r) {
 }
 
 // ---------- form thêm/sửa ----------
+// Mã tự tăng cho danh mục mà admin không cần đặt mã (tài liệu M1, M2...; thông báo N1, N2...)
+const nextId = (ent) => ent.autoId + (Math.max(0, ...cache[ent.coll].map((r) => new RegExp(`^${ent.autoId}(\\d+)$`).exec(r[ent.id])?.[1]).filter(Boolean).map(Number)) + 1);
 function openForm(ent, row) {
   const editing = !!row, msg = h("div", { class: "msg err", role: "alert" });
   const inputs = {};
@@ -242,7 +269,7 @@ function openForm(ent, row) {
     }
     if (ent.coll === "materials" && !/^https:\/\/\S+$/.test(data.url || "")) { msg.textContent = "The link must start with https:// and have no spaces."; return; }
     if (ent.coll === "notices" && !editing) data.createdAt = Date.now();
-    const id = String(data[ent.id] ?? row?.[ent.id] ?? "").trim();
+    const id = String(data[ent.id] ?? row?.[ent.id] ?? (ent.autoId ? nextId(ent) : "")).trim();
     if (!id || /[\/\s]/.test(id)) { msg.textContent = "The ID cannot be empty or contain spaces or /."; return; }
     if (!editing && cache[ent.coll].some((r) => r[ent.id] === id)) { msg.textContent = "This ID already exists."; return; }
     if (ent.coll === "students") data.teacherNames = Object.fromEntries((data.teacherIds || []).map((t) => [t, teacherName(t)]));   // học viên không đọc được bảng giáo viên nên lưu sẵn tên
@@ -378,16 +405,17 @@ function openAccount(ent, row, acc) {
         body[ent.role === "teacher" ? "teacherId" : ent.role === "student" ? "sc" : "agencyId"] = id;
         await adminApi("/api/users/create", body);
       }
+      const text = `Edusphere LMS: ${location.origin}\nUsername: ${username.value.trim().toLowerCase()}\nTemporary password: ${password.value}\nYou will choose your own password at the first login.`;
+      const copyBtn = h("button", { type: "button", class: "btn btn-secondary btn-xs", id: "copyLogin", onclick: async () => toast(await copyText(text) ? "Message copied" : "Could not copy. Select the text above instead.") }, "Copy message");
       msg.className = "msg ok";
-      msg.replaceChildren("Done. Send the user: username ", h("code", {}, username.value.trim().toLowerCase()), " and temporary password ", h("code", {}, password.value), ".");
+      msg.replaceChildren("Done. Send the user: username ", h("code", {}, username.value.trim().toLowerCase()), " and temporary password ", h("code", {}, password.value), ". ", copyBtn);
       submit.remove(); await loadAccounts();
     } catch (err) { msg.className = "msg err"; msg.textContent = err.message; submit.disabled = false; }
   });
   dlg.replaceChildren(form); dlg.showModal();
 }
 
-const ENTITY_TITLES = { teachers: "Teachers", students: "Students", agencies: "Agencies", courses: "Courses", materials: "Materials", notices: "News" };
-export const entityPage = (key) => ({ key: key, label: ENTITIES[key].title, title: ENTITY_TITLES[key], crumb: "Lists / " + ENTITIES[key].title, badgeKind: "slate", refresh: true, render: (el, api, alive) => { shell = api; return renderEntity(el, key, alive); } });
+export const entityPage = (key) => ({ key, label: ENTITIES[key].title, badgeKind: "slate", refresh: true, render: (el, api, alive) => { shell = api; return renderEntity(el, key, alive); } });
 // Số giáo viên / học viên / agency trên menu
 export function loadCounts(api) {
   shell = api;

@@ -16,6 +16,11 @@ export const pkgPill = (raw) => { const k = pkgStatus(raw), row = PACKAGE_STATUS
 export const isOngoing = (e) => pkgStatus(e?.status) === "OnGoing";
 // Gói "Đang diễn ra" mà ngày kết thúc đã qua: nhắc admin chuyển sang Dừng (End) hoặc gia hạn.
 export const isOverdueOngoing = (e, today) => isOngoing(e) && !!e?.endDate && e.endDate < today;
+// Gói cần nhìn của một học viên: gói đang diễn ra mới nhất; không có thì gói mới nhất.
+export function currentPackage(list) {
+  const newest = [...list].sort((a, b) => (b.startDate || "").localeCompare(a.startDate || ""));
+  return newest.find(isOngoing) || newest[0] || null;
+}
 // Trạng thái học viên suy ra từ các gói (dùng khi nhập dữ liệu): có gói đang diễn ra = Active, có gói Hold = Hold, còn lại = Inactive.
 export function studentStatusFrom(statuses) {
   const ks = statuses.filter((s) => s != null && String(s).trim() !== "").map(pkgStatus);

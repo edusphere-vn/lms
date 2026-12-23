@@ -50,9 +50,9 @@ export async function renderSystem(main, c) {
       h("div", { class: "dropzone" }, h("div", { style: "font-weight:700;margin-bottom:4px" }, "Choose a .xlsx or .csv file"), h("div", { class: "note", style: "margin-bottom:10px" }, "Same columns as SL-Going: SC code, name, teacher, agency, package"),
         h("button", { class: "btn btn-secondary", id: "sysImportBtn", type: "button", onclick: () => openImport({ db, h, dlg, reload: render }) }, "Open student import"))),
     sysCard("Back up all data (JSON)", "Download a full copy of schedules, classes, cycles, pay and lists",
-      h("div", { class: "info-box" }, "Includes: ", h("b", {}, "Teachers, Students, Agencies, Packages, Fees, Schedule grids, All classes, Tests, Allowances and Settings"), ". No passwords."),
+      h("div", { class: "info-box" }, "Includes: ", h("b", {}, "Teachers, Students, Agencies, Packages, Fees, Schedule grids, All classes, Tests, Bonuses, Materials, Homework, News and Settings"), ". No passwords."),
       h("button", { class: "btn btn-primary", id: "backupBtn", type: "button", style: "width:100%", onclick: run(async () => {
-        const out = {}; for (const c of ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config"]) out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()]));
+        const out = {}; for (const c of ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config", "materials", "notices", "rubrics", "hw_sets", "hw_public", "hw_subs"]) out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()]));
         const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })), download: `lms-backup-${new Date().toISOString().slice(0, 10)}.json` }); document.body.append(a); a.click(); a.remove();
         return "Backup downloaded."; }) }, "Download JSON backup"),
       h("p", { class: "note" }, "Nightly backup to Google Sheets: see docs/HUONG_DAN_SAO_LUU.md.")),

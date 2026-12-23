@@ -521,3 +521,36 @@ test("homework: state for the student and default due date", () => {
   assert.equal(HW.hwState(s, { status: "draft" }, "2026-12-19"), "todo");
   assert.equal(HW.defaultDue("2026-12-28"), "2027-01-04");
 });
+
+// ---- Clock, cycle strip, package extension (Dec 2026 UI pass) ----
+import * as TC from "../public/assets/time-core.js";
+test("time-core: Vietnam date and time, whatever the clock zone of the computer", () => {
+  assert.deepEqual(TC.vnNow(Date.UTC(2026, 11, 22, 17, 30)), { date: "2026-12-23", time: "00:30" });
+  assert.equal(TC.addMinutes("23:40", 50), "00:30"); assert.equal(TC.addMinutes("00:10", -60), "23:10");
+  const cls = { date: "2026-12-23", time: "09:00", minutes: 50 }, at = (h, m) => Date.UTC(2026, 11, 23, h - 7, m);
+  assert.equal(TC.classPhase(cls, at(8, 59)), "next"); assert.equal(TC.classPhase(cls, at(9, 0)), "now"); assert.equal(TC.classPhase(cls, at(9, 49)), "now"); assert.equal(TC.classPhase(cls, at(9, 50)), "past");
+  assert.equal(TC.classPhase({ date: "2026-12-22" }, at(9, 0)), "past"); assert.equal(TC.classPhase({ date: "2026-12-23" }, at(9, 0)), "now");
+});
+test("report-rules: a report opens at the Vietnam start time, not at the teacher's local time", () => {
+  const s = cls({ id: "a", date: "2026-12-20", time: "20:00" }), from = "2026-12-14";
+  assert.equal(RR.lockOf(s, [s], { now: Date.UTC(2026, 11, 20, 12, 59), from }).kind, "future");   // 19:59 in Vietnam, already 20:59 in the Philippines
+  assert.equal(RR.lockOf(s, [s], { now: Date.UTC(2026, 11, 20, 13, 0), from }), null);
+});
+test("homework: an empty choice before the right one does not move the right answer", () => {
+  const { set, errors } = HW.cleanSet({ title: "t", items: [{ t: "mcq", q: "q", options: ["a", "", "b", "c"], answer: 2 }] });
+  assert.deepEqual(errors, []); assert.equal(set.items[0].options[set.items[0].answer], "b");
+  assert.match(HW.cleanSet({ title: "t", items: [{ t: "mcq", q: "q", options: ["a", "", "b"], answer: 1 }] }).errors[0], /right choice/);
+});
+test("report-core: marks of the current cycle", () => {
+  const list = Array.from({ length: 12 }, (_, i) => ({ id: "s" + i, date: `2026-12-${String(i + 1).padStart(2, "0")}`, time: "08:00", scs: ["S1"], attendance: { S1: i === 11 ? "Absent" : "Present" }, rc: { S1: { no: i < 10 ? 1 : 2, seq: (i % 10) + 1 } } }));
+  assert.deepEqual(RP.buildReport({ sc: "S1", sessions: list }).marks, ["Present", "Absent"]);
+  assert.deepEqual(RP.cycleMarks(list, "S1", 2), ["Present", "Absent"]); assert.equal(RP.cycleMarks(list, "S1", 1).length, 10);
+});
+import * as DM2 from "../public/assets/demo-core.js";
+test("demo-core: extend adds a package and can end the old one", () => {
+  const p = DM2.extendPlan({ student: { sc: "S1", agencyId: "A", minutes: 50 }, closeId: "S1_2026-10-01", courseId: "BIZ_EN", teacherId: "T1", teacherName: "Ann", sessions: "20", startDate: "2026-12-24", endDate: "2027-02-01", now: 5 });
+  assert.equal(p.enrollment.id, "S1_2026-12-24"); assert.equal(p.enrollment.data.kind, "Extend"); assert.equal(p.enrollment.data.sessions, 20); assert.equal(p.enrollment.data.endDate, "2027-02-01"); assert.equal(p.enrollment.data.minutes, 50);
+  assert.deepEqual(p.close, { id: "S1_2026-10-01", data: { status: "End", statusAt: 5 } }); assert.ok(!("stage" in p.student));
+  assert.equal(DM2.nextStart({ endDate: "2026-12-31" }, "2026-12-23"), "2027-01-01"); assert.equal(DM2.nextStart({ endDate: "2026-12-01" }, "2026-12-23"), "2026-12-23"); assert.equal(DM2.nextStart(null, "2026-12-23"), "2026-12-23");
+  assert.match(DM2.validateEnroll({ courseId: "c", teacherId: "t", startDate: "2026-12-24", endDate: "2026-12-01" }), /before the start/);
+});

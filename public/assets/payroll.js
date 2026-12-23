@@ -3,7 +3,7 @@
 // Cancelled pays 0. Group classes are paid per class. From the report rules start date, a class is paid only when
 // its report is complete; a report finished late (after its month was closed) is paid in a later month.
 import { collection, getDocs, doc, setDoc, query, where } from "./firebase.js";
-import { rowsOf, writeInBatches } from "./data.js";
+import { docs, rowsOf, soft, writeInBatches } from "./data.js";
 import { computePayroll, monthRange, payrollCsv } from "./payroll-core.js";
 import { rulesFrom, rulesApply, isComplete, MISSING_LABEL } from "./report-rules.js";
 import { h, pill, toast, downloadText, plural } from "./dom.js";
@@ -17,14 +17,16 @@ export async function renderPayroll(main, { db, alive = () => true }) {
   const go = h("button", { class: "btn btn-secondary", id: "payGo", type: "button" }, "Recalculate"), msg = h("div", { class: "msg", role: "status" }), out = h("div", {}), lockBadge = h("span", {}), acts = h("div", { class: "actions" }, go);
   main.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, ym, lockBadge), acts), msg, out);
   const say = (t, cls = "") => { msg.className = "msg " + cls; msg.textContent = t; };
+  let students = null;   // names for the class lines, read once
   go.onclick = async () => {
     out.replaceChildren(); acts.replaceChildren(go); if (!ym.value) { say("Choose a month.", "err"); return; }
     say("Calculating..."); const { from, to } = monthRange(ym.value), month = ym.value;
     try {
       // classes of the month, plus classes from the 3 months before (late reports that were not paid yet)
-      const [ss, ts, cs, al] = await Promise.all([getDocs(query(collection(db, "sessions"), where("date", ">=", back(month, 3)), where("date", "<=", to))), getDocs(collection(db, "teachers")), getDocs(collection(db, "config")),
-        getDocs(query(collection(db, "allowances"), where("ym", "==", month))).catch(() => ({ docs: [] }))]);
+      const [ss, ts, cs, al, stu] = await Promise.all([getDocs(query(collection(db, "sessions"), where("date", ">=", back(month, 3)), where("date", "<=", to))), getDocs(collection(db, "teachers")), getDocs(collection(db, "config")),
+        getDocs(query(collection(db, "allowances"), where("ym", "==", month))).catch(() => ({ docs: [] })), students || soft(docs(collection(db, "students")), [])]);
       if (!alive()) return;
+      students = stu; const nameOf = (sc) => students.find((x) => x.id === sc)?.fullName || sc;
       const config = Object.fromEntries(cs.docs.map((d) => [d.id, d.data()])), rf = rulesFrom(config);
       const sessions = rowsOf(ss).filter((s) => s.date >= from || (!s.locked && rulesApply(s, rf) && isComplete(s)));
       const teachers = ts.docs.map((d) => ({ id: d.id, name: d.data().name || d.id, ...d.data() }));
@@ -41,7 +43,7 @@ export async function renderPayroll(main, { db, alive = () => true }) {
         grand.textContent = `Total: ${money(sum)} ₫ (bonus ${money(rows.reduce((a, r) => a + r.allowance, 0))} ₫)`;
         if (!rows.length) { tbody.replaceChildren(h("tr", {}, h("td", { colspan: 9, class: "table-empty" }, "No classes this month."))); note.textContent = ""; return; }
         tbody.replaceChildren(...rows.map((r) => h("tr", { "data-teacher": r.teacherId },
-          h("td", {}, h("details", {}, h("summary", { class: "cell-main" }, r.name), h("table", { class: "mini" }, h("tbody", {}, r.lines.map((l) => h("tr", { class: l.missing?.length ? "row-warn" : "" }, h("td", {}, l.date), h("td", {}, l.time), h("td", {}, `${l.minutes}m`), h("td", {}, l.scs.join(", ")), h("td", {}, lineText(l)), h("td", {}, money(l.amount), l.locked ? " (closed)" : "")))))), h("div", { class: "cell-sub" }, r.teacherId)),
+          h("td", {}, h("details", {}, h("summary", { class: "cell-main" }, r.name), h("table", { class: "mini" }, h("tbody", {}, r.lines.map((l) => h("tr", { class: l.missing?.length ? "row-warn" : "" }, h("td", {}, l.date), h("td", {}, l.time), h("td", {}, `${l.minutes}m`), h("td", {}, l.scs.map(nameOf).join(", ")), h("td", {}, lineText(l)), h("td", {}, money(l.amount), l.locked ? " (closed)" : "")))))), h("div", { class: "cell-sub" }, r.teacherId)),
           h("td", {}, `${r.present}`), h("td", {}, `${r.absent}`), h("td", {}, `${r.cancelled}`), h("td", {}, r.incomplete ? pill(`${r.incomplete}`, "rose") : r.unreported ? pill(`${r.unreported} not marked`, "amber") : "0"), h("td", { class: "mono" }, money(r.total)),
           h("td", {}, h("input", { type: "number", min: "0", step: "any", "data-allow": r.teacherId, value: r.allowance || "", placeholder: "0", class: "input-control w-120", onchange: async (e) => {
             const amount = Math.max(0, Number(e.target.value) || 0);

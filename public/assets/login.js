@@ -1,42 +1,39 @@
-import { auth, db, usernameToEmail, signInWithEmailAndPassword, updatePassword, signOut, EmailAuthProvider, reauthenticateWithCredential, doc, getDoc, updateDoc } from "./firebase.js";
+import { auth, db, usernameToEmail, signInWithEmailAndPassword, onAuthStateChanged, signOut, doc, getDoc } from "./firebase.js";
+import { changePassword, passwordProblem, authErrorText } from "./account.js";
 
 const $ = (id) => document.getElementById(id);
 const show = (id) => { for (const s of ["login", "change"]) $(s).hidden = s !== id; };
+let busy = false;   // the sign-in form is working
 const say = (id, msg) => { $(id).textContent = msg || ""; };
 
-const HOME = { admin: "admin.html", teacher: "app.html#teacher", student: "app.html#student", agency: "app.html#agency" };
-
 async function afterLogin(user) {
-  const snap = await getDoc(doc(db, "users", user.uid));
-  const profile = snap.exists() ? snap.data() : null;
+  const profile = (await getDoc(doc(db, "users", user.uid))).data();
   if (!profile) { await signOut(auth); show("login"); say("loginMsg", "This account has no access yet. Please contact the admin."); return; }
   if (profile.mustChangePassword) { show("change"); return; }
-  location.href = HOME[profile.role] || "app.html";
+  location.href = profile.role === "admin" ? "admin.html" : "app.html";
 }
-
-$("loginForm").addEventListener("submit", async (e) => {
-  e.preventDefault(); say("loginMsg", "");
-  try {
-    const cred = await signInWithEmailAndPassword(auth, usernameToEmail($("username").value), $("password").value);
-    await afterLogin(cred.user);
-  } catch (err) {
-    say("loginMsg", "Wrong username or password.");
-  }
+// Runs a form's action with its button off, so a second click does nothing while the first is working.
+const onSubmit = (id, msgId, wrong, action) => $(id).addEventListener("submit", async (e) => {
+  e.preventDefault(); say(msgId, "");
+  const btn = $(id).querySelector("button[type=submit]"); btn.disabled = true;
+  try { await action(); } catch (err) { say(msgId, authErrorText(err, wrong)); }
+  btn.disabled = false;
 });
 
-$("changeForm").addEventListener("submit", async (e) => {
-  e.preventDefault(); say("changeMsg", "");
-  const a = $("newPassword").value, b = $("newPassword2").value;
-  if (a.length < 8) return say("changeMsg", "The new password needs at least 8 characters.");
-  if (a !== b) return say("changeMsg", "The two passwords do not match.");
-  try {
-    const user = auth.currentUser;
-    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, $("password").value));
-    await updatePassword(user, a);
-    await updateDoc(doc(db, "users", user.uid), { mustChangePassword: false });
-    await afterLogin(user);
-  } catch (err) {
-    say("changeMsg", "Could not change the password. Sign in again and try again.");
-  }
+onSubmit("loginForm", "loginMsg", "Wrong username or password.", async () => {
+  busy = true;
+  await afterLogin((await signInWithEmailAndPassword(auth, usernameToEmail($("username").value), $("password").value)).user);
+});
+onSubmit("changeForm", "changeMsg", "Could not confirm your password. Reload the page and sign in again.", async () => {
+  const problem = passwordProblem($("newPassword").value, $("newPassword2").value);
+  if (problem) { say("changeMsg", problem); return; }
+  await changePassword($("password").value, $("newPassword").value);
+  await afterLogin(auth.currentUser);
 });
 
+// Someone who is still signed in goes straight to their page. A first sign-in that was not finished starts again,
+// because changing the password needs the temporary one.
+const stop = onAuthStateChanged(auth, async (user) => {
+  stop(); if (!user || busy) return;
+  try { const profile = (await getDoc(doc(db, "users", user.uid))).data(); if (profile && !profile.mustChangePassword && !busy) await afterLogin(user); } catch { /* the sign-in form stays */ }
+});

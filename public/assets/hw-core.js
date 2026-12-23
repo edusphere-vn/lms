@@ -6,7 +6,6 @@
 //  - A photo of written work (about 150 KB) goes to Cloudflare R2 under "hw/", removed by a lifecycle rule.
 export const ITEM_TYPES = [["text", "Written answer"], ["mcq", "Multiple choice"], ["gap", "Fill in the blank"], ["link", "Link (exercise or video)"], ["photo", "Photo of written work"]];
 export const typeName = (t) => (ITEM_TYPES.find(([v]) => v === t) || [t, t])[1];
-export const AUTO_TYPES = ["mcq", "gap"];
 export const MAX_ITEMS = 30, MAX_ANSWER = 4000;
 const str = (v, n = 1000) => String(v ?? "").trim().slice(0, n);
 
@@ -22,10 +21,12 @@ export function cleanSet(raw = {}) {
     if (t === "link") { out.url = str(it.url, 500); if (!/^https:\/\/\S+$/.test(out.url)) errors.push(`Question ${n}: the link must start with https://`); }
     else if (!q) errors.push(`Question ${n}: write the question.`);
     if (t === "mcq") {
-      out.options = (it.options || []).map((o) => str(o, 300)).filter(Boolean).slice(0, 6);
-      out.answer = Number(it.answer);
+      // empty choices are dropped, so the right answer has to follow its text to the new position
+      const kept = (it.options || []).map((o, j) => ({ o: str(o, 300), j })).filter((x) => x.o).slice(0, 6);
+      out.options = kept.map((x) => x.o);
+      out.answer = kept.findIndex((x) => x.j === Number(it.answer));
       if (out.options.length < 2) errors.push(`Question ${n}: give at least 2 choices.`);
-      else if (!Number.isInteger(out.answer) || out.answer < 0 || out.answer >= out.options.length) errors.push(`Question ${n}: mark the right choice.`);
+      else if (out.answer < 0) errors.push(`Question ${n}: mark the right choice.`);
     }
     if (t === "gap") { out.answer = str(it.answer, 300); if (!out.answer) errors.push(`Question ${n}: write the right answer (use | between answers that are all right).`); }
     items.push(out);

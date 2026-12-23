@@ -28,12 +28,6 @@ export async function refreshRc(user, s) {
 const badge = (st, short) => { const [l, c] = EVAL_STATUS[st] || [st || "—", "info"]; return h("span", { class: "badge " + c, "data-evstatus": st, title: l }, short && st === "Submitted" ? "Pending" : l); };
 
 // ctx: { db, user, role, students, sessions, courseOf, evaluations, teachers: {id: name}, teacherId, onChange }
-export function openDossier(ctx, scs, focusId) {
-  let dlg = document.getElementById("dossier");
-  if (!dlg) { dlg = h("dialog", { id: "dossier", class: "dossier" }); document.body.append(dlg); dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); }
-  run(dlg, ctx, scs, { focusId, head: true, onClose: () => dlg.close() });
-  if (!dlg.open) dlg.showModal();
-}
 export function mountDossier(ctx, scs, container, opts = {}) {
   const root = h("div", { class: "dossier-inline", id: "dossierInline" });
   container.replaceChildren(root);

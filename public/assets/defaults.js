@@ -1,19 +1,19 @@
 // Du lieu mac dinh theo blueprint (quyet dinh cua Peter 26/11/2026). Admin bam "Nap du lieu mac dinh" de ghi vao Firestore.
 export const CONFIG = {
-  sessions_per_rc: { value: 10, note: "Moi RC dung 10 buoi cho moi khoa" },
-  counts_toward_rc: { value: "Present,Absent", note: "Trang thai duoc tinh vao 10 buoi cua RC" },
+  sessions_per_rc: { value: 10, note: "Every course: 10 classes per cycle" },
+  counts_toward_rc: { value: "Present,Absent", note: "Statuses that count toward the 10 classes" },
   phil_offset_hours: { value: 1, note: "Gio Phil = gio VN + gia tri nay (tu tinh)" },
-  rate_25: { value: 100, note: "Luong buoi 25 phut (VND, tam thoi)" },
-  rate_50: { value: 200, note: "Luong buoi 50 phut (VND, tam thoi)" },
-  rate_absent_25: { value: 25, note: "Hoc vien vang, buoi 25 phut" },
-  rate_absent_50: { value: 50, note: "Hoc vien vang, buoi 50 phut" },
-  rate_100: { value: 400, note: "Luong buoi 100 phut (VND, tam thoi, gap doi buoi 50 phut)" },
-  rate_absent_100: { value: 100, note: "Hoc vien vang, buoi 100 phut" },
-  rate_demo: { value: 0, note: "Phi giao vien cho MOI buoi demo (Co mat hoac Vang). Mac dinh 0; them bonus sau nay chi can sua so nay" },
-  rate_cancel: { value: 0, note: "Buoi Cancel khong tra luong vi da co buoi bu" },
-  hold_max_return_weeks: { value: 14, note: "Han quay lai toi da = buoi cuoi + 14 tuan" },
-  low_sessions_alert: { value: 3, note: "Nhac gia han khi con ngan nay buoi" },
-  report_overdue_hours: { value: 24, note: "Buoi qua han nay chua co report thi bao admin" },
+  rate_25: { value: 100, note: "Pay for a 25-min class (VND, provisional)" },
+  rate_50: { value: 200, note: "Pay for a 50-min class (VND, provisional)" },
+  rate_absent_25: { value: 25, note: "Student absent, 25-min class" },
+  rate_absent_50: { value: 50, note: "Student absent, 50-min class" },
+  rate_100: { value: 400, note: "Pay for a 100-min class (VND, provisional, twice the 50-min rate)" },
+  rate_absent_100: { value: 100, note: "Student absent, 100-min class" },
+  rate_demo: { value: 0, note: "Teacher fee for each trial class (Present or Absent). Default 0" },
+  rate_cancel: { value: 0, note: "Cancelled classes are not paid; they are made up" },
+  hold_max_return_weeks: { value: 14, note: "Latest return = last class + 14 weeks" },
+  low_sessions_alert: { value: 3, note: "Remind to renew when this many classes are left" },
+  report_overdue_hours: { value: 24, note: "Tell the admin when a report is this late" },
 };
 const ESL = ["Speaking", "Listening", "Pronunciation", "Vocabulary", "Grammar"];
 const IELTS = ["Fluency and Coherence", "Lexical Resource", "Grammatical Range and Accuracy", "Pronunciation"];

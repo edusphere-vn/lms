@@ -6,9 +6,9 @@ import { buildDraftInput, textOf } from "./ai-draft-core.js";
 // Đọc buổi học theo sessionId; giáo viên chỉ được đụng vào buổi của chính mình.
 async function loadOwnSession(env, b, claims) {
   const id = String(b.sessionId || "");
-  if (!/^[A-Za-z0-9_.-]{3,128}$/.test(id)) throw new HttpError(400, "sessionId không hợp lệ");
+  if (!/^[A-Za-z0-9_.-]{3,128}$/.test(id)) throw new HttpError(400, "Invalid class id");
   const session = await getDoc(env, `sessions/${id}`);
-  if (claims.role === "teacher" && (!claims.teacherId || session.teacherId !== claims.teacherId)) throw new HttpError(403, "Không phải buổi học của bạn");
+  if (claims.role === "teacher" && (!claims.teacherId || session.teacherId !== claims.teacherId)) throw new HttpError(403, "This is not your class");
   return session;
 }
 
@@ -26,10 +26,10 @@ export async function recomputeRcRoute(env, b, claims) {
 // AI viết nháp nhận xét buổi học. Không ghi Firestore: giáo viên đọc, sửa rồi tự lưu.
 // Cần secret ANTHROPIC_API_KEY (npx wrangler secret put ANTHROPIC_API_KEY). Model đặt trong biến DRAFT_MODEL.
 export async function draftCommentRoute(env, b, claims) {
-  if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "Chưa cấu hình khóa AI trên máy chủ");
+  if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "The AI key is not set up on the server");
   const session = await loadOwnSession(env, b, claims);
   const scs = session.scs || [];
-  if (scs.length !== 1 || !scs[0]) throw new HttpError(400, "Chỉ viết nháp cho buổi một học viên");
+  if (scs.length !== 1 || !scs[0]) throw new HttpError(400, "Drafts are only for one-student classes");
   const student = await getDoc(env, `students/${scs[0]}`).catch(() => null);
   const input = buildDraftInput({ session, student, course: null, rc: null });
   const resp = await fetch("https://api.anthropic.com/v1/messages", {
@@ -37,8 +37,8 @@ export async function draftCommentRoute(env, b, claims) {
     headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({ model: env.DRAFT_MODEL || "claude-sonnet-5-5", max_tokens: 400, system: input.system, messages: [{ role: "user", content: input.user }] }),
   });
-  if (!resp.ok) throw new HttpError(502, "AI tạm thời không trả lời, thử lại sau");
+  if (!resp.ok) throw new HttpError(502, "The AI is not answering right now. Try again later");
   const draft = textOf(await resp.json());
-  if (!draft) throw new HttpError(502, "AI không trả về nội dung");
+  if (!draft) throw new HttpError(502, "The AI returned no text");
   return { draft };
 }

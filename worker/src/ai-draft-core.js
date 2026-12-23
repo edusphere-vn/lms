@@ -1,27 +1,27 @@
 // Xây dựng nội dung gửi cho AI để viết NHÁP nhận xét buổi học (không tự lưu, không gửi cho ai).
 // Thuần hàm, không gọi mạng, để kiểm thử được.
 
-const STATUS = { Present: "Có mặt", Absent: "Vắng", Cancelled: "Hủy", makeup: "Học bù" };
+const STATUS = { Present: "Present", Absent: "Absent", Cancelled: "Cancelled", makeup: "Make-up" };
 
 // s: buổi học (sessions doc); student: students doc; course: enrollments doc hoặc null
 export function buildDraftInput({ session, student, course, rc }) {
-  const status = session.makeupOf ? STATUS.makeup : STATUS[session.attendance?.[session.scs?.[0]]] || "Chưa điểm danh";
+  const status = session.makeupOf ? STATUS.makeup : STATUS[session.attendance?.[session.scs?.[0]]] || "Not marked";
   return {
     system:
-      "Bạn là trợ lý của trung tâm tiếng Anh 1-1 Edusphere. Viết nhận xét ngắn gọn, khách quan, bằng tiếng Việt, " +
-      "2 đến 4 câu, nêu một điểm tiến bộ cụ thể và một điểm cần luyện thêm. Chỉ dựa trên thông tin được cung cấp, " +
-      "không bịa thêm điểm số hay sự kiện. Không dùng HTML. Chỉ trả về nội dung nhận xét, không kèm tiêu đề.",
+      "You assist a teacher at Edusphere, a 1-on-1 English centre. Write a short, factual comment in plain English, " +
+      "2 to 4 sentences, naming one specific strength or progress and one thing to practise. Use only the information given; " +
+      "do not invent scores or events. No HTML. Return only the comment, with no title.",
     user: [
-      `Học viên: ${student?.fullName || session.scs?.[0] || ""}`,
-      course?.courseId ? `Khóa học: ${course.courseId}` : null,
-      student?.targetScore ? `Mục tiêu: ${student.targetScore}` : null,
-      student?.objectives ? `Mục tiêu chi tiết: ${student.objectives}` : null,
-      rc ? `Chu kỳ RC #${rc.no}, buổi thứ ${rc.seq}/10` : null,
-      `Ngày ${session.date || ""} ${session.time || ""}, ${session.minutes || 25} phút`,
-      `Điểm danh: ${status}`,
-      session.topic ? `Giáo trình / chủ đề: ${session.topic}` : null,
-      session.lesson ? `Nội dung bài học: ${session.lesson}` : null,
-      session.feedback ? `Ghi chú của giáo viên: ${session.feedback}` : "Ghi chú của giáo viên: (chưa có)",
+      `Student: ${student?.fullName || session.scs?.[0] || ""}`,
+      course?.courseId ? `Course: ${course.courseId}` : null,
+      student?.targetScore ? `Target: ${student.targetScore}` : null,
+      student?.objectives ? `Objectives: ${student.objectives}` : null,
+      rc ? `Cycle RC${rc.no}, class ${rc.seq}/10` : null,
+      `Date ${session.date || ""} ${session.time || ""}, ${session.minutes || 25} minutes`,
+      `Attendance: ${status}`,
+      session.topic ? `Book / topic: ${session.topic}` : null,
+      session.lesson ? `Lesson: ${session.lesson}` : null,
+      session.feedback ? `Teacher's notes: ${session.feedback}` : "Teacher's notes: (none)",
     ].filter(Boolean).join("\n"),
   };
 }

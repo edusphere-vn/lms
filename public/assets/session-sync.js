@@ -5,10 +5,10 @@
 import { collection, getDocs, getDoc, doc, query, where, setDoc } from "./firebase.js";
 import { rowsOf, writeInBatches } from "./data.js";
 import { generateSessions, diffSessions } from "./session-gen-core.js";
-import { iso, todayIso } from "./dom.js";
+import { todayIso, addDays } from "./dom.js";
 
 export const SYNC_DAYS = 14;
-export const syncWindow = (days = SYNC_DAYS) => { const t = new Date(); return { from: iso(t), to: iso(new Date(t.getFullYear(), t.getMonth(), t.getDate() + days - 1)) }; };
+export const syncWindow = (days = SYNC_DAYS) => { const from = todayIso(); return { from, to: addDays(from, days - 1) }; };
 const rangeQuery = (db, from, to) => query(collection(db, "sessions"), where("date", ">=", from), where("date", "<=", to));
 
 // Buổi đã có trong khoảng ngày. Một giáo viên: dùng chỉ mục (teacherId, date) nên chỉ đọc buổi của người đó;
@@ -28,7 +28,7 @@ export async function planSync(db, { from, to, teacherId = null, schedules = nul
   const gen = generateSessions({ schedules: sch, students: stu, from, to });   // sinh từ TẤT CẢ lưới để id buổi giống hệt khi đồng bộ toàn bộ
   const planned = teacherId ? gen.sessions.filter((p) => p.data.teacherId === teacherId) : gen.sessions;
   const diff = diffSessions({ planned, existing, today, teacherIds: teacherId ? new Set([teacherId]) : null });
-  if (teacherId && diff.create.length) {   // chỉ đọc buổi của một giáo viên: kiểm tra id mới chưa bị buổi khác dùng trước khi ghi
+  if (diff.create.length) {   // id mới có thể đã thuộc một buổi nằm ngoài phần vừa đọc (giáo viên khác, hoặc buổi đã dời sang ngày khác): không ghi đè
     const taken = await Promise.all(diff.create.map((p) => getDoc(doc(db, "sessions", p.id)).then((d) => d.exists())));
     diff.kept += taken.filter(Boolean).length; diff.create = diff.create.filter((_, i) => !taken[i]);
   }

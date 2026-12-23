@@ -1,15 +1,14 @@
 // Quy trình học viên mới của admin: "Book trial class" (học thử, phí giáo viên theo rate_demo, không tính RC)
 // và "Enroll" (chuyển học viên demo thành chính thức, tạo gói học đầu tiên, vào danh sách Enrolled).
-import { doc, getDoc, getDocs, collection, query, where, writeBatch, arrayUnion } from "./firebase.js";
+import { doc, getDoc, getDocs, collection, query, where, writeBatch } from "./firebase.js";
 import { MINUTE_OPTIONS, demoSession, enrollPlan, validateEnroll, demoStudentPatch, extendPlan, nextStart, upcomingDemos, reschedulePlan, cancelDemoPlan } from "./demo-core.js";
 import { isOngoing } from "./package-core.js";
 import { rowsOf } from "./data.js";
+import { linkTeacher } from "./rc-admin.js";
 import { h, todayIso, dmy, plural, toast, formDialog } from "./dom.js";
 
 const teacherOptions = (teachers, selected) => teachers.map((t) => h("option", { value: t.teacherId, selected: t.teacherId === selected }, `${t.name || t.teacherId} (${t.teacherId})`));
 const minuteSelect = (selected) => h("select", { id: "dmMinutes" }, MINUTE_OPTIONS.map((m) => h("option", { value: String(m), selected: m === Number(selected || 25) }, `${m} min`)));
-// Giáo viên chỉ đọc được học viên có mã mình trong teacherIds (và học viên/agency thấy tên giáo viên qua teacherNames).
-const linkTeacher = (b, ref, t) => b.update(ref, { teacherIds: arrayUnion(t.teacherId), [`teacherNames.${t.teacherId}`]: t.name || t.teacherId });
 
 export function openDemoDialog({ db, dlg, student, teachers, reload }) {
   const date = h("input", { type: "date", id: "dmDate", value: todayIso(), required: true }), time = h("input", { type: "time", id: "dmTime", step: 1800, value: "19:00", required: true });
@@ -23,7 +22,7 @@ export function openDemoDialog({ db, dlg, student, teachers, reload }) {
       const t = teachers.find((x) => x.teacherId === teacher.value); if (!t) return "Choose a teacher.";
       const s = demoSession({ student, date: date.value, time: time.value, teacherId: t.teacherId, minutes: minutes.value }), ref = doc(db, "sessions", s.id);
       if ((await getDoc(ref)).exists()) return "This student already has a trial class at that date and time.";
-      const b = writeBatch(db), sref = doc(db, "students", student.sc); b.set(ref, { ...s.data, createdAt: Date.now() }); b.update(sref, demoStudentPatch(s)); linkTeacher(b, sref, t); await b.commit();
+      const b = writeBatch(db), sref = doc(db, "students", student.sc); b.set(ref, { ...s.data, createdAt: Date.now() }); b.update(sref, demoStudentPatch(s)); linkTeacher(b, sref, t.teacherId, t.name); await b.commit();
       await reload();
     },
   });
@@ -42,7 +41,7 @@ export function openEnrollDialog({ db, dlg, student, teachers, courses, reload }
       const t = teachers.find((x) => x.teacherId === teacher.value); if (!t) return "Choose a teacher.";
       const plan = enrollPlan({ student, courseId: course.value, teacherId: t.teacherId, teacherName: t.name, minutes: minutes.value, sessions: sessions.value, startDate: start.value, endDate: end.value });
       const b = writeBatch(db), ref = doc(db, "students", student.sc);
-      b.set(doc(db, "enrollments", plan.enrollment.id), plan.enrollment.data, { merge: true }); b.update(ref, plan.student); linkTeacher(b, ref, t); await b.commit();
+      b.set(doc(db, "enrollments", plan.enrollment.id), plan.enrollment.data, { merge: true }); b.update(ref, plan.student); linkTeacher(b, ref, t.teacherId, t.name); await b.commit();
       await reload();
     },
   });
@@ -66,7 +65,7 @@ export function openExtendDialog({ db, dlg, student, current, teachers, courses,
       const plan = extendPlan({ student, closeId: canClose && close.value ? current.id : "", courseId: course.value, teacherId: t.teacherId, teacherName: t.name, minutes: minutes.value, sessions: sessions.value, startDate: start.value, endDate: end.value });
       const eref = doc(db, "enrollments", plan.enrollment.id); if ((await getDoc(eref)).exists()) return "This student already has a package that starts on this date.";
       const b = writeBatch(db), sref = doc(db, "students", student.sc);
-      b.set(eref, plan.enrollment.data); b.update(sref, plan.student); linkTeacher(b, sref, t);
+      b.set(eref, plan.enrollment.data); b.update(sref, plan.student); linkTeacher(b, sref, t.teacherId, t.name);
       if (plan.close) b.update(doc(db, "enrollments", plan.close.id), plan.close.data);
       await b.commit(); toast("Package added"); await reload();
     },
@@ -97,7 +96,7 @@ export async function openRescheduleDialog({ db, dlg, student, teachers, reload 
       const b = writeBatch(db), sref = doc(db, "students", student.sc);
       b.set(ref, { ...plan.create.data, rescheduledFrom: old?.id || null, createdAt: Date.now() });
       if (plan.cancelOld) b.update(doc(db, "sessions", plan.cancelOld.id), plan.cancelOld.data);
-      b.update(sref, plan.student); linkTeacher(b, sref, t); await b.commit();
+      b.update(sref, plan.student); linkTeacher(b, sref, t.teacherId, t.name); await b.commit();
       await reload();
     },
   });

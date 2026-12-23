@@ -1,7 +1,7 @@
 // Teacher portal: loads the teacher's data once, keeps the shared state in `t`, and opens the pages
 // (teacher-today, teacher-schedule, teacher-reports, teacher-students, teacher-pay, homework, materials, news).
-// Class report rules (report-rules.js): a class is paid only when its report is complete, and each student's next
-// report opens only after the previous one is done.
+// Class report rules (report-rules.js): each student's next report opens only after the previous one is done.
+// Money is shown on My pay only.
 import { mountAppShell, todayChip } from "./appshell.js";
 import { renderNoticeFeed, loadNotices, unreadOf } from "./notices-feed.js";
 import { renderMaterials } from "./materials-view.js";

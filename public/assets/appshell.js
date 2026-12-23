@@ -5,9 +5,11 @@ import { openPasswordDialog } from "./account.js";
 import { h, initials, todayIso, dayName, shortDate } from "./dom.js";
 
 const leave = () => signOut(auth);
+// A refused read means the rules published in Firebase are older than this page: say what to do, not only the code.
+const loadError = (e) => (e.code === "permission-denied" ? "This page is not open for your account yet (permission-denied). Admin: open Settings > Database access to see what to publish." : "Could not load: " + (e.code || e.message));
 // The page could not start: say why, and always leave a way out.
 export function showStartError(root, e) {
-  const text = ["unavailable", "auth/network-request-failed"].includes(e.code) ? "No connection to the server. Check your internet, then try again." : "Could not load: " + (e.code || e.message);
+  const text = ["unavailable", "auth/network-request-failed"].includes(e.code) ? "No connection to the server. Check your internet, then try again." : loadError(e);
   root.replaceChildren(h("div", { class: "card start-error" }, h("p", { class: "msg err", role: "alert" }, text), h("div", { class: "page-actions" },
     h("button", { class: "btn btn-primary", type: "button", onclick: () => location.reload() }, "Try again"), h("button", { class: "btn btn-secondary", id: "out", type: "button", onclick: leave }, "Sign out"))));
 }
@@ -64,7 +66,7 @@ export function mountAppShell({ root, brandSub, identity, groups, topRight, hero
   async function paint(key) {
     const item = byKey[key], el = pages[key], my = (seq[key] = (seq[key] || 0) + 1), loading = h("p", { class: "note", "data-loading": "" }, "Loading...");
     el.replaceChildren(loading);
-    try { await item.render(el, api, () => my === seq[key]); if (my === seq[key]) loading.remove(); } catch (e) { if (my === seq[key]) el.replaceChildren(h("p", { class: "msg err" }, "Could not load: " + (e.code || e.message))); console.error(e); }
+    try { await item.render(el, api, () => my === seq[key]); if (my === seq[key]) loading.remove(); } catch (e) { if (my === seq[key]) el.replaceChildren(h("p", { class: "msg err" }, loadError(e))); console.error(e); }
   }
   async function show(key) {
     if (!byKey[key]) key = initial || items[0].key;

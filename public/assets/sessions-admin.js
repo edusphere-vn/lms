@@ -2,11 +2,12 @@
 // and quick chips such as "No photo" or "Report missing".
 import { normName } from "./grid-core.js";
 import { filterSessions, sessionStatus, attendancePill } from "./sessions-filter.js";
-import { h, dmy, iso, toast, pill, plural, endTime, dayName, todayIso, dateOf, addDays, mondayOf, thisMonday, cycleStrip, dialogEl } from "./dom.js";
+import { isTouched } from "./session-gen-core.js";
+import { h, dm, dmy, iso, toast, pill, plural, endTime, dayName, todayIso, dateOf, addDays, mondayOf, thisMonday, cycleStrip, dialogEl } from "./dom.js";
 import { auth, collection, getDocs, query, where, updateDoc, doc } from "./firebase.js";
 import { namesOf, rowsOf, loadConfig } from "./data.js";
 import { pendingMakeups } from "./rc-core.js";
-import { openMakeup } from "./rc-admin.js";
+import { openMakeup, openMove } from "./rc-admin.js";
 import { refreshRc, STATUSES } from "./dossier.js";
 import { requestOpen } from "./dossiers-admin.js";
 import { rulesFrom, rulesApply, missingParts, MISSING_LABEL, needsPhoto, hasPhoto } from "./report-rules.js";
@@ -64,7 +65,7 @@ export async function renderSessions(main, { db, dlg, alive = () => true, go = (
   };
   const addPhoto = (s) => {
     const dlg = dialogEl("proofAddDialog", "proof-dialog");
-    dlg.replaceChildren(h("div", { class: "proof-dialog-head" }, h("strong", {}, `Add the photo for ${(s.scs || []).map((x) => names[x] || x).join(", ")}, ${dmy(s.date)} ${s.time || ""}`), h("button", { type: "button", class: "btn btn-secondary btn-xs", onclick: () => dlg.close() }, "Close")),
+    dlg.replaceChildren(h("div", { class: "proof-dialog-head" }, h("strong", {}, `Add the photo for ${namesOfClass(s)}, ${dmy(s.date)} ${s.time || ""}`), h("button", { type: "button", class: "btn btn-secondary btn-xs", onclick: () => dlg.close() }, "Close")),
       photoField({ user: auth.currentUser, session: s, onSaved: () => { toast("Photo saved"); dlg.close(); paint(); } }));
     dlg.showModal();
   };
@@ -74,6 +75,10 @@ export async function renderSessions(main, { db, dlg, alive = () => true, go = (
     return h("button", { type: "button", class: "pill pill-rose pill-btn", "data-nophoto": s.id, title: "Add the photo yourself", onclick: () => addPhoto(s) }, s.proof?.invalid ? "Not valid" : rulesApply(s, from0Rules) ? "No photo" : "No photo (old)");
   };
   const makeupBtn = (s) => (noMakeup.get(s.id) || []).map((p) => h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-book-makeup": s.id, onclick: () => openMakeup({ db, dlg, pending: p, name: names[p.sc] || p.sc, teachers, onDone: () => load.click() }) }, (s.scs || []).length > 1 ? `Book make-up: ${names[p.sc] || p.sc}` : "Book make-up"));
+  const namesOfClass = (s) => (s.scs || []).map((sc) => names[sc] || sc).join(", ");
+  // a class nobody has marked yet can go to another day, time or teacher; trial classes are moved from the Students page
+  const moveBtn = (s) => (s.locked || isTouched(s) || s.kind === "demo" ? null : h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-move": s.id, title: "Other day, time or teacher", onclick: () => openMove({ db, dlg, session: s, name: namesOfClass(s), teachers, onDone: () => load.click() }) }, "Move"));
+  const movedNote = (s) => (s.movedFrom ? h("div", { class: "cell-sub" }, `Moved from ${dayName(s.movedFrom.date)} ${dm(s.movedFrom.date)} ${s.movedFrom.time}${s.movedFrom.teacherId !== s.teacherId ? `, ${teachers.find((t) => t.id === s.movedFrom.teacherId)?.name || s.movedFrom.teacherId}` : ""}`) : null);
   const paint = () => {
     for (const b of seg.querySelectorAll("[data-range]")) { const [a, z] = ranges[b.dataset.range](); b.classList.toggle("on", from.value === a && to.value === z); }
     let rows = filterSessions(data, { teacherId: tsel.value, student: stu.value, status: ssel.value }, { names, normName });
@@ -87,11 +92,11 @@ export async function renderSessions(main, { db, dlg, alive = () => true, go = (
       h("td", {}, h("div", { class: "cell-main" }, `${dayName(s.date)} ${dmy(s.date)}`), h("div", { class: "cell-sub mono" }, s.time ? `${s.time}–${endTime(s.time, s.minutes || 25)}` : "No time")),
       h("td", {}, (s.scs || []).map((sc, i) => [i ? ", " : "", h("button", { type: "button", class: "name-link", onclick: () => { requestOpen(sc); go("dossiers"); } }, names[sc] || sc)]), h("div", { class: "cell-sub" }, `${s.minutes || 25} min` + ((s.scs || []).length > 1 ? " · group" : ""))),
       h("td", {}, teachers.find((t) => t.id === s.teacherId)?.name || s.teacherId || ""),
-      h("td", {}, s.kind === "demo" ? pill("Trial", "amber") : s.makeupOf ? pill("Make-up", "amber") : pill("Regular", "blue")),
+      h("td", {}, s.kind === "demo" ? pill("Trial", "amber") : s.makeupOf ? pill("Make-up", "amber") : pill("Regular", "blue"), movedNote(s)),
       h("td", {}, statusCell(s)),
       h("td", {}, s.rcNo ? [cycleStrip(s.rcSeq, [], { no: s.rcNo }), h("div", { class: "cell-sub" }, `RC${s.rcNo}, class ${s.rcSeq}/10`)] : h("span", { class: "note" }, "—")),
       h("td", {}, photoCell(s)),
-      h("td", { class: "actions-cell" }, makeupBtn(s), miss.length ? h("span", { class: "note bad", title: miss.map((m) => MISSING_LABEL[m]).join(", ") }, `${miss.length} of 3 boxes empty`) : null, (s.scs || []).length === 1 ? h("button", { class: "btn btn-secondary btn-xs", type: "button", title: s.topic || "", onclick: () => open(s) }, s.topic || s.lesson || s.feedback || !kinds(s).report ? "Open report" : "Write report") : null,
+      h("td", { class: "actions-cell" }, makeupBtn(s), moveBtn(s), miss.length ? h("span", { class: "note bad", title: miss.map((m) => MISSING_LABEL[m]).join(", ") }, `${miss.length} of 3 boxes empty`) : null, (s.scs || []).length === 1 ? h("button", { class: "btn btn-secondary btn-xs", type: "button", title: s.topic || "", onclick: () => open(s) }, s.topic || s.lesson || s.feedback || !kinds(s).report ? "Open report" : "Write report") : null,
         s.rcSeq >= 10 && (s.scs || []).length === 1 ? h("button", { class: "btn btn-xs btn-success", type: "button", onclick: () => open(s) }, `Test RC${s.rcNo}`) : null)); })
       : [h("tr", {}, h("td", { colspan: 8, class: "table-empty" }, data.length ? "No class matches these filters." : "No classes in these dates."))]));
   };

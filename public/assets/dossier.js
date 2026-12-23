@@ -1,14 +1,14 @@
 // Hồ sơ lớp của một học viên (theo mẫu file báo cáo gốc), dùng chung cho giáo viên, admin, học viên và agency:
 // General (thông tin, bảng cấp độ, bảng quy đổi, điểm danh), RC1..RCn (các buổi học + EVALUATION cuối RC), Buổi mới.
 // Quyền theo vai trò (ctx.role): teacher/admin nhập được buổi học và đánh giá, admin duyệt đánh giá, student/agency chỉ xem phần đã duyệt.
-import { doc, updateDoc, setDoc, collection, getDocs } from "./firebase.js";
+import { doc, updateDoc, collection, getDocs } from "./firebase.js";
 import { callApi } from "./data.js";
 import { isCounted } from "./rc-core.js";
 import { pkgLabel } from "./package-core.js";
 import { RUBRICS } from "./defaults.js";
-import { CEFR_CRITERION_RANGES, EVAL_STATUS, evalSpec, computeResult, validateScores, makeEvaluation, evalId, kindOf, totalOf, levelOf } from "./eval-core.js";
-
-import { h, dmy, dm, endTime, byTime, todayIso, safeUrl } from "./dom.js";
+import { EVAL_STATUS, evalSpec, kindOf, totalOf, levelOf } from "./eval-core.js";
+import { evaluationForm, badge } from "./eval-form.js";
+import { h, dmy, dm, endTime, byTime, safeUrl } from "./dom.js";
 import { evaluationView } from "./eval-view.js";
 import { renderProgress } from "./perf-chart.js";
 import { missingParts } from "./report-rules.js";
@@ -24,8 +24,6 @@ export async function refreshRc(user, s) {
   try { const j = await callApi(user, "/api/sessions/recompute-rc", { sessionId: s.id }); s.rc = j.rc; s.rcNo = j.rcNo; s.rcSeq = j.rcSeq; return true; } catch { return false; }
 }
 
-// short = the narrow Student's Level table ("Pending" in place of "Waiting for approval", full text on hover)
-const badge = (st, short) => { const [l, c] = EVAL_STATUS[st] || [st || "—", "info"]; return h("span", { class: "badge " + c, "data-evstatus": st, title: l }, short && st === "Submitted" ? "Pending" : l); };
 
 // ctx: { db, user, role, students, sessions, courseOf, evaluations, teachers: {id: name}, teacherId, onChange }
 export function mountDossier(ctx, scs, container, opts = {}) {
@@ -68,7 +66,7 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
     const field = (label, key, ph) => h("div", { class: "fld" }, h("label", {}, label), h("textarea", { "data-f": key, rows: "3", placeholder: ph, disabled: locked }, s[key] || ""));
     const el = h("article", { class: "session" + (s.reportedAt ? " done" : ""), "data-id": s.id },
       h("header", {}, h("strong", {}, `${dmy(s.date)}${s.time ? " · " + s.time + "-" + endTime(s.time, s.minutes || 25) : ""}`), h("span", { class: "note" }, `${s.minutes || 25} min`),
-        r ? h("span", { class: "tag rc" }, `RC${r.no} · class ${r.seq}`) : null, s.kind === "demo" ? h("span", { class: "tag" }, "Demo") : null, s.makeupOf ? h("span", { class: "tag" }, "Make-up") : null, locked ? h("span", { class: "tag" }, "Payroll closed") : null,
+        r ? h("span", { class: "tag rc" }, `RC${r.no} · class ${r.seq}`) : null, s.kind === "demo" ? h("span", { class: "tag" }, "Demo") : null, s.makeupOf ? h("span", { class: "tag" }, "Make-up") : null, locked ? h("span", { class: "tag" }, role === "admin" ? "Payroll closed" : "Closed") : null,
         role === "admin" && tname(s.teacherId) ? h("span", { class: "note" }, tname(s.teacherId)) : null, h("span", { style: "margin-left:auto" }, sel)),
       field("Progress (book / topic)", "topic", "e.g. Oxford Discovery 1"), field("What we studied", "lesson", "Lesson, new words, grammar"), field("How the student did", "feedback", "What went well, what to practise next"), matsOf(s),
       h("div", { class: "row" }, msg, h("button", { class: "p", disabled: locked, onclick: async (e) => {
@@ -95,62 +93,15 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
   };
 
   // ---------- EVALUATION cuối mỗi RC ----------
-  function rubricHint(sp) {
-    if (sp.ielts) return h("details", { class: "rubric" }, h("summary", {}, "Band to CEFR table"), h("div", { class: "wrap" }, h("table", {}, h("tbody", {}, [["CEFR", ...Object.values(RUBRICS).filter((r) => r.scale === "IELTS_BAND").map((r) => r.level)], ["Band", ...Object.values(RUBRICS).filter((r) => r.scale === "IELTS_BAND").map((r) => r.ielts)]].map((row) => h("tr", {}, row.map((c) => h("td", {}, c))))))));
-    return h("details", { class: "rubric" }, h("summary", {}, "Skill score (/20) to CEFR table"), h("div", { class: "wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["CEFR", "Each skill", "Total /100"].map((t) => h("th", {}, t)))),
-      h("tbody", {}, CEFR_CRITERION_RANGES.map(([lv, a, b]) => h("tr", {}, h("td", {}, lv), h("td", {}, `${a} – ${b}`), h("td", {}, `${RUBRICS["CEFR100_" + lv].min} – ${RUBRICS["CEFR100_" + lv].max}`)))))));
-  }
   function evalReadonly(ev, no) { return evaluationView(ev, no, spec(), canEval ? badge(ev.status) : null); }
   function evalForm(no) {
-    const ev = evOf(no), sp = spec(), st = students[sc] || {}, cols = sp.criteria;
-    const inp = (k) => h("input", { type: "number", "data-score": k, min: 0, max: sp.max, step: sp.step, inputmode: "decimal", value: ev?.scores?.[k] ?? "" });
-    const date = h("input", { type: "date", "data-f": "evDate", value: ev?.date || todayIso() });
-    const band = sp.ielts ? h("input", { type: "number", "data-f": "band", min: 0, max: 9, step: 0.5, value: ev ? totalOf(ev, sp) ?? "" : "" }) : null;
-    let bandTouched = !!ev && sp.ielts && ev.total != null && computeResult(sp, ev.scores || {}).total !== ev.total;
-    const result = h("div", { class: "evresult" }), msg = h("span", { class: "msg", role: "status" });
-    const read = () => Object.fromEntries(cols.map((k) => [k, form.querySelector(`[data-score="${CSS.escape(k)}"]`)?.value ?? ""]));
-    const update = () => {
-      const r = computeResult(sp, read());
-      if (band && !bandTouched && r.total != null) band.value = r.total;
-      const tot = band ? (band.value === "" ? null : Number(band.value)) : r.total;
-      result.replaceChildren(h("span", {}, sp.ielts ? "Band Score: " : "Total: "), h("strong", {}, tot == null ? "—" : sp.ielts ? tot : `${tot}/${sp.totalMax}`), h("span", {}, " · Level: "), h("strong", {}, tot == null ? "—" : levelOf(sp.scale, tot) || "—"));
-    };
-    const cmt = (k, label) => h("div", { class: "fld" }, h("label", {}, label || k), h("textarea", { "data-comment": k, rows: "3", placeholder: k === "General Review" ? "Overall comment and what to practise next" : `Comment on ${k}` }, ev?.comments?.[k] || ""));
-    const form = h("section", { class: "evaluation edit", "data-eval-form": no },
-      h("div", { class: "evhead" }, h("h4", {}, `EVALUATION · ${kindOf(no)}`), ev ? badge(ev.status) : h("span", { class: "badge info" }, "Not entered")),
-      h("div", { class: "evgrid" }, h("div", { class: "fld" }, h("label", {}, "Date"), date),
-        cols.map((k) => h("div", { class: "fld" }, h("label", {}, `${k} (${sp.max})`), inp(k))),
-        band ? h("div", { class: "fld" }, h("label", {}, "Band Score"), band) : null),
-      result, rubricHint(sp),
-      cols.map((k) => cmt(k)), cmt("General Review", "General Review"),
-      h("div", { class: "row" }, msg, ...buttons()));
-    form.addEventListener("input", () => form.classList.add("dirty"));
-    for (const el of form.querySelectorAll("[data-score]")) el.addEventListener("input", update);
-    band?.addEventListener("input", () => { bandTouched = true; update(); });
-    queueMicrotask(update);
-    function buttons() {
-      const go = (status, label, cls = "s") => h("button", { type: "button", class: cls, "data-evsave": status, onclick: (e) => save(status, e.target) }, label);
-      if (canApprove) return [go(ev?.status === "Approved" ? "Approved" : "Draft", ev?.status === "Approved" ? "Save changes" : "Save draft"), ev?.status === "Approved" ? go("Submitted", "Take back approval") : go("Approved", "Approve & publish", "p")];
-      return [go("Draft", "Save draft"), go("Submitted", "Send for approval", "p")];
-    }
-    async function save(status, btn) {
-      const scores = read(), errs = validateScores(sp, scores);
-      msg.className = "msg err";
-      if (!date.value) { msg.textContent = "Choose the test date."; return; }
-      if (errs.length) { msg.textContent = errs[0]; return; }
-      if (status !== "Draft" && (sp.criteria.length ? sp.criteria.some((k) => scores[k] === "") : !band?.value)) { msg.textContent = "Enter every skill score first."; return; }
-      const comments = {}; for (const t of form.querySelectorAll("[data-comment]")) comments[t.dataset.comment] = t.value;
-      const lastT = [...mine()].sort(byTime).reverse().find((s) => s.teacherId)?.teacherId;
-      const data = makeEvaluation({ sc, no, spec: sp, date: date.value, scores, band: band?.value, comments, teacherId: ev?.teacherId || (role === "teacher" ? ctx.teacherId : lastT) || "", agencyId: st.agencyId || courseOf[sc]?.agencyId || ev?.agencyId || "", status });
-      for (const b of form.querySelectorAll("button")) b.disabled = true; msg.className = "msg"; msg.textContent = "Saving...";
-      try {
-        await setDoc(doc(db, "evaluations", evalId(sc, no)), data);
-        const i = evaluations.findIndex((e) => e.sc === sc && e.rcNo === no), rec = { id: evalId(sc, no), ...data };
+    return evaluationForm({ db, role, no, saved: evOf(no), spec: spec(), sc, teacherId: ctx.teacherId, agencyId: students[sc]?.agencyId || courseOf[sc]?.agencyId,
+      lastTeacher: () => [...mine()].sort(byTime).reverse().find((s) => s.teacherId)?.teacherId,
+      onSaved: (rec) => {
+        const i = evaluations.findIndex((e) => e.sc === sc && e.rcNo === no);
         if (i >= 0) evaluations[i] = rec; else evaluations.push(rec);
-        ctx.onChange?.(); editNo = null; render(); flash(`Test scores saved (${EVAL_STATUS[status][0]})`);
-      } catch (err) { msg.className = "msg err"; msg.textContent = "Not saved: " + (err.code || err.message); for (const b of form.querySelectorAll("button")) b.disabled = false; }
-    }
-    return form;
+        ctx.onChange?.(); editNo = null; render(); flash(`Test scores saved (${EVAL_STATUS[rec.status][0]})`);
+      } });
   }
   function flash(text) { const m = root.querySelector("[data-flash]"); if (m) { m.textContent = text; m.hidden = false; setTimeout(() => { m.hidden = true; }, 4000); } }
   function evalBlock(no) {

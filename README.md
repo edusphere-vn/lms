@@ -12,7 +12,8 @@ Firebase (Auth + Firestore, gói Spark), Cloudflare Pages/Worker, GitHub. Tên m
   - `dom.js` dựng DOM và định dạng ngày, tiền; `appshell.js` khung thanh bên và thanh trên của mọi vai trò; `account.js` đổi mật khẩu.
   - `time-core.js` giờ Việt Nam: mọi "hôm nay" và "lớp đã bắt đầu chưa" đều tính theo đây, không theo múi giờ của máy.
   - `*-core.js` và `sessions-filter.js` logic thuần (không DOM, không Firebase), kiểm thử bằng `npm run test:core`.
-  - `admin.js` (khung admin), `admin-entities.js` (trang danh mục, tài khoản), `admin-system.js` (nhập dữ liệu, sao lưu) và các trang `*-admin.js`; `approvals.js` là hàng chờ duyệt bài test dùng ở hai trang.
+  - `admin.js` (khung admin), `admin-entities.js` (trang danh mục, tài khoản), `admin-system.js` (nhập dữ liệu, sao lưu, kiểm tra Firebase đang chạy đúng luật), `rc-admin.js` (học bù, chuyển lớp, chặn trùng giờ) và các trang `*-admin.js`; `approvals.js` là hàng chờ duyệt bài test dùng ở hai trang.
+  - `dossier.js` báo cáo học viên dùng chung cho mọi vai trò; `eval-form.js` form chấm bài test cuối chu kỳ.
   - `app.js` chọn cổng theo vai trò; `teacher.js`, `student.js`, `agency.js` là ba cổng. Mỗi trang của giáo viên là một tệp `teacher-*.js`, dùng chung dữ liệu `t` do `teacher.js` tải.
 - `firestore.rules` luật bảo mật theo vai trò (admin, teacher, student, agency).
 - `worker/` Cloudflare Worker: `index.js` (định tuyến, quyền theo vai trò), `google.js` (xác thực, Firestore REST), `users.js` (tài khoản), `sessions.js` (tính lại RC, AI viết nháp nhận xét). `rc-core.js` là bản sao của `public/assets/rc-core.js`, kiểm thử bắt buộc hai file giống nhau.

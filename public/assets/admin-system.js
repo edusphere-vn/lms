@@ -1,5 +1,5 @@
 // Trang Hệ thống của admin: nhập báo cáo cũ, nhập học viên, sao lưu JSON, nạp cấu hình mặc định, cập nhật tên giáo viên cho học viên.
-import { db, collection, getDocs, doc, setDoc, writeBatch } from "./firebase.js";
+import { db, collection, getDocs, doc, setDoc, writeBatch, query, limit } from "./firebase.js";
 import { commitOps } from "./admin-entities.js";
 import { CONFIG, COURSES, RUBRICS } from "./defaults.js";
 import { openImport } from "./import-students.js";
@@ -38,12 +38,29 @@ async function rulesCard(sysCard, run) {
       return `Rules apply to classes from ${input.value}. Older classes keep the old behaviour.`; }) }, "Save"));
 }
 
+// Every collection the LMS uses. The rules in Firebase are published by hand, so an old copy there blocks the newest ones.
+const COLLECTIONS = ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config", "materials", "notices", "rubrics", "hw_sets", "hw_public", "hw_subs"];
+const RULES_URL = "https://raw.githubusercontent.com/edusphere-vn/lms/main/firestore.rules", RULES_CONSOLE = "https://console.firebase.google.com/project/esvn-lms/firestore/rules";
+const denied = (e) => e.code === "permission-denied";
+async function accessCheck(btn, out) {
+  btn.disabled = true; out.replaceChildren(h("p", { class: "msg" }, "Checking..."));
+  try { out.replaceChildren(await accessResult()); } catch (err) { out.replaceChildren(h("p", { class: "msg err" }, "Error: " + (err.code || err.message))); }
+  btn.disabled = false;
+}
+async function accessResult() {
+  const blocked = (await Promise.all(COLLECTIONS.map((c) => getDocs(query(collection(db, c), limit(1))).then(() => null, (e) => { if (denied(e)) return c; throw e; })))).filter(Boolean);
+  const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+  if (!blocked.length) return h("p", { class: "msg ok" }, `Access is fine: all ${COLLECTIONS.length} data groups open.`);
+  return h("div", { class: "strip-note access-steps" }, h("div", {}, h("p", {}, "Firebase still runs an old copy of the rules. It blocks: ", h("b", {}, blocked.join(", ")), "."),
+    h("ol", {}, h("li", {}, "Open ", link(RULES_URL, "the current rules"), " and copy all of the text."), h("li", {}, "Open ", link(RULES_CONSOLE, "Firestore rules in Firebase"), ", replace everything there, then click Publish."), h("li", {}, "Wait one minute and click Check access again."))));
+}
+
 export async function renderSystem(main, c) {
   const { dlg, reload: render } = c;
   const msg = h("div", { class: "msg", role: "status" }), out = h("div", { style: "margin-top:18px" });
   const sysCard = (title, desc, ...body) => h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, title), h("div", { class: "card-desc" }, desc))), h("div", { class: "card-body" }, ...body.filter(Boolean)));
   const run = (fn) => async (e) => { const b = e.currentTarget; b.disabled = true; msg.className = "msg"; msg.textContent = "Working..."; try { msg.className = "msg ok"; msg.textContent = await fn(); } catch (err) { msg.className = "msg err"; msg.textContent = "Error: " + (err.code || err.message); } b.disabled = false; };
-  const repBody = h("div", {});
+  const repBody = h("div", {}), access = h("div", { id: "accessResult", role: "status" });
   const grid = h("div", { class: "system-cards" },
     sysCard("Import old reports from Google Drive", "Bring in class reports stored before the LMS", repBody),
     sysCard("Import students from Excel / CSV", "Create many students at once and assign teachers",
@@ -52,10 +69,13 @@ export async function renderSystem(main, c) {
     sysCard("Back up all data (JSON)", "Download a full copy of schedules, classes, cycles, pay and lists",
       h("div", { class: "info-box" }, "Includes: ", h("b", {}, "Teachers, Students, Agencies, Packages, Fees, Schedule grids, All classes, Tests, Bonuses, Materials, Homework, News and Settings"), ". No passwords."),
       h("button", { class: "btn btn-primary", id: "backupBtn", type: "button", style: "width:100%", onclick: run(async () => {
-        const out = {}; for (const c of ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config", "materials", "notices", "rubrics", "hw_sets", "hw_public", "hw_subs"]) out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()]));
+        const out = {}, skipped = [];
+        for (const c of COLLECTIONS) try { out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()])); } catch (e) { if (!denied(e)) throw e; skipped.push(c); }
         const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })), download: `lms-backup-${new Date().toISOString().slice(0, 10)}.json` }); document.body.append(a); a.click(); a.remove();
-        return "Backup downloaded."; }) }, "Download JSON backup"),
+        return skipped.length ? `Backup downloaded without ${skipped.join(", ")}. See Database access.` : "Backup downloaded."; }) }, "Download JSON backup"),
       h("p", { class: "note" }, "Nightly backup to Google Sheets: see docs/HUONG_DAN_SAO_LUU.md.")),
+    sysCard("Database access", "Checks that Firebase runs the current rules. Use it after an update, or when a page says permission-denied",
+      h("button", { class: "btn btn-secondary", id: "accessCheck", type: "button", onclick: (e) => accessCheck(e.currentTarget, access) }, "Check access"), access),
     await rulesCard(sysCard, run),
     await rateCard(sysCard, run),
     sysCard("Default settings", "10 classes per cycle, starter pay rates, courses, CEFR/IELTS tables",

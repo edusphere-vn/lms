@@ -1,5 +1,6 @@
 // E2E trên trình duyệt: đăng nhập, đổi mật khẩu, trang admin và các cổng. Chạy: npm run test:e2e (cần Java + Chromium cho Playwright).
 // Bundle Firebase SDK được dùng thay cho CDN gstatic (route trong Playwright) để chạy offline.
+process.env.TZ = "Asia/Ho_Chi_Minh";   // the LMS works in Vietnam time, so the test dates must too
 import http from "http"; import fs from "fs"; import path from "path";
 import { chromium } from "playwright"; import { createRequire } from "module"; import os from "os";
 import { grade as hwGrade, cleanAnswers as hwClean } from "../../worker/src/homework.js";
@@ -313,10 +314,10 @@ ok((await page.textContent("#genSummary")).includes("Will create 0 classes, chan
 await page.click("dialog button:has-text('Close')");
 
 await page.click("nav button[data-nav=materials]"); await page.waitForSelector("#add"); await page.click("#add");
-await page.fill("form input >> nth=0", "M1"); await page.fill("form input >> nth=1", "Unit 1 slides"); await page.fill("form input >> nth=2", "javascript:alert(1)"); await page.click("form button[type=submit]");
+await page.fill("form input >> nth=0", "Unit 1 slides"); await page.fill("form input >> nth=1", "javascript:alert(1)"); await page.click("form button[type=submit]");
 ok((await page.textContent("dialog")).includes("https://"), "tai lieu: link khong phai https bi tu choi");
-await page.fill("form input >> nth=2", "https://example.com/unit1"); await page.check("form input[type=checkbox]"); await page.click("form button[type=submit]");
-await page.waitForSelector("tr[data-id=M1]"); ok((await fdb.doc("materials/M1").get()).data().forStudents === true, "admin them tai lieu cho hoc vien xem");
+await page.fill("form input >> nth=1", "https://example.com/unit1"); await page.check("form input[type=checkbox]"); await page.click("form button[type=submit]");
+await page.waitForSelector("tr[data-id=M1]"); ok((await fdb.doc("materials/M1").get()).data().forStudents === true, "admin them tai lieu cho hoc vien xem, ma M1 tu dat");
 await fdb.doc("materials/M2").set({ title: "Chi giao vien", url: "https://example.com/t", forStudents: false });
 await fdb.doc("notices/N1").set({ title: "Chao tat ca", content: "x", target: "all", active: true, createdAt: 1 }); await fdb.doc("notices/N2").set({ title: "Cho giao vien", content: "x", target: "teacher", active: true, createdAt: 2 });
 await fdb.doc("notices/N3").set({ title: "Chi hoc vien", content: "x", target: "student", active: true, createdAt: 3 }); await fdb.doc("notices/N4").set({ title: "Da an", content: "x", target: "all", active: false, createdAt: 4 });
@@ -354,6 +355,8 @@ await tp.click(`[data-go-prev="${S1}"]`); await tp.waitForSelector(`[data-save="
 ok(await tp.locator(`[data-save="${S1}"]`).isDisabled(), "chua diem danh thi khong luu duoc");
 await tp.click(`${row1} [data-att=Present]`); await tp.fill(`${row1} [data-f=topic]`, "OXFORD 1"); await tp.fill(`${row1} [data-f=lesson]`, "<i>Unit 1</i>"); await tp.fill(`${row1} [data-f=feedback]`, "Tot");
 ok(await tp.locator(`[data-save="${S1}"]`).isDisabled() && (await tp.textContent(row1)).includes("class photo"), "Co mat ma chua co anh thi chua luu duoc");
+await tp.reload(); await tp.waitForSelector(row1); await tp.click(`${row1} .rep-head`); await tp.waitForSelector(`[data-save="${S1}"]`);
+ok((await tp.inputValue(`${row1} [data-f=topic]`)) === "OXFORD 1" && (await tp.inputValue(`${row1} [data-f=feedback]`)) === "Tot" && (await tp.locator(`${row1} [data-att=Present].on`).count()) === 1, "tai lai trang: chu va diem danh dang nhap van con");
 await tp.setInputFiles(`[data-proof-file="${S1}"]`, { name: "class.png", mimeType: "image/png", buffer: PNG });
 await tp.waitForSelector(`${row1} .proof-field img`); ok(proofCalls === 1, "anh lop gui len Worker");
 // Class materials: the teacher adds a library item and an own link from the report; the class keeps its copy when saved
@@ -385,8 +388,10 @@ await tp.waitForFunction((id) => /Unit 1 check/.test(document.querySelector(`[da
 const hwS2 = (await fdb.doc(`sessions/${S2}`).get()).data().hw, hwSet = (await fdb.doc(`hw_sets/${hwS2.id}`).get()).data(), hwPub = (await fdb.doc(`hw_public/${hwS2.id}`).get()).data();
 ok(hwS2.title === "Unit 1 check" && hwS2.n === 3 && hwS2.due > TUE && hwSet.items[0].answer === 1 && hwSet.teacherId === "T2" && hwPub.items.length === 3 && !JSON.stringify(hwPub).includes("am|"), "giao vien soan va giao homework; ban cho hoc vien khong co dap an: " + JSON.stringify(hwS2));
 ok((await tp.textContent("[data-chip=done] .count")) === "1" && (await tp.textContent("#paySummary")).includes("200"), "chip Done = 1 va luong tuan: " + await tp.textContent("#paySummary"));
-await tp.click("[data-tab=dashboard]"); await tp.waitForSelector("#studentCards"); await shot(tp, "teacher-dashboard");
-ok((await tp.locator("#tStats .kpi-card").count()) === 4 && (await tp.textContent("#studentCards")).includes("Pham Thanh Thuy B") && (await tp.locator("#studentCards .stu-card").count()) >= 1, "giao vien thay tong quan va the hoc vien");
+await tp.click("[data-tab=dashboard]"); await tp.waitForSelector("#tStats"); await shot(tp, "teacher-dashboard");
+ok((await tp.locator("#tStats .kpi-card").count()) === 4 && (await tp.locator("#lateReports").count()) === 1 && (await tp.locator("#dueEvals").count()) === 1, "giao vien thay trang Today: so lieu, bao cao con thieu, bai test den han");
+await tp.click("[data-tab=students]"); await tp.waitForSelector("#studentCards");
+ok((await tp.textContent("#studentCards")).includes("Pham Thanh Thuy B") && (await tp.locator("#studentCards .stu-card").count()) >= 1, "trang My students co the hoc vien");
 await tp.click("[data-tab=payroll]"); await tp.waitForSelector("#payHint"); await shot(tp, "teacher-payroll");
 ok((await tp.locator("#payStats .kpi-card").count()) === 4 && (await tp.textContent("#payStats")).includes("50,000"), "tab Tinh luong co the so lieu va phu cap admin nhap: " + await tp.textContent("#payStats")); ok((await tp.locator("tr[data-id]").count()) >= 0, "tab Tinh luong co bang");
 await tp.click("[data-tab=schedule]"); await tp.waitForSelector("#weekGrid [data-slot]"); ok((await tp.textContent("#weekGrid")).includes("Pham Thanh Thuy B") && (await tp.textContent("#weekGrid")).includes("Present · 50 min"), "lich day theo tuan dang the co ten hoc vien va RC: " + await tp.textContent("#weekGrid")); await shot(tp, "teacher-week");
@@ -441,7 +446,7 @@ ok((await fdb.doc("evaluations/ES112_2").get()).data().kind === "Exam 2" && (awa
 await tp.click("#dossierClose"); await tp.click("[data-tab=report]"); await tp.waitForSelector(row1); await tp.click(`${row1} .rep-head`); await tp.waitForSelector(`[data-save="${S1}"]`);
 await tp.fill(`${row1} [data-f=feedback]`, "Nhan xet nhanh"); await tp.click(`[data-save="${S1}"]`);
 { let f = null; for (let k = 0; k < 20 && f !== "Nhan xet nhanh"; k++) { f = (await fdb.doc(`sessions/${S1}`).get()).data().feedback; if (f !== "Nhan xet nhanh") await new Promise((r) => setTimeout(r, 200)); } ok(f === "Nhan xet nhanh" && (await fdb.doc(`sessions/${S1}`).get()).data().topic === "OXFORD 1", "sua lai nhan xet cua bao cao da xong"); }
-await tp.goto("http://localhost:5173/app.html?week=2026-09-07"); await tp.waitForSelector(".empty");
+await tp.goto("http://localhost:5173/app.html?week=2026-09-07"); await tp.waitForSelector("#weeklyReports .table-empty");
 await fdb.doc(`sessions/${S1}`).update({ hw: hwS2 });   // the homework moves to Monday's class, which the student tests below use
 await fdb.doc(`sessions/${S2}`).delete();
 ok(terrors.length === 0, "trang giao vien khong loi JS: " + terrors.join(" | "));
@@ -475,6 +480,7 @@ await sp.waitForURL("**/app.html**"); await sp.waitForSelector("#studentHero", {
 ok((await sp.textContent("#studentHero")).includes("ES112") && (await sp.textContent("#studentHero")).includes("RC"), "hoc vien xem duoc the thong tin cua minh (hero)");
 await sp.waitForSelector("#joinNow"); await shot(sp, "student-schedule");
 ok((await sp.getAttribute("#joinNow", "href")) === "https://meet.google.com/new-link" && (await sp.textContent("#nextSession")).includes("Part 2 practice") && (await sp.locator("#upcoming tbody tr").count()) >= 1, "hoc vien thay buoi sap toi va nut Vao lop mo link Meet that: " + await sp.textContent("#nextSession"));
+ok((await sp.textContent("#homeworkTodo")).includes("Unit 1 check"), "hoc vien thay homework can lam ngay o trang dau");
 ok((await sp.locator("#appNav [data-nav=tuition]").count()) === 1, "hoc vien co muc Hoc phi tren menu");
 await sp.click("[data-tab=reports]"); await sp.waitForSelector("#reportKpis");
 ok((await sp.locator("#reportKpis .kpi-card").count()) === 4 && (await sp.locator("[data-evsave], textarea, [data-dtab=new]").count()) === 0, "hoc vien chi xem, 4 chi so, khong co form nhap");
@@ -520,6 +526,12 @@ await shot(sp, "student-materials"); ok((await sp.textContent("#classMaterials")
 ok((await sp.textContent("#materials")).includes("Unit 1 slides") && !(await sp.textContent("#materials")).includes("Chi giao vien"), "hoc vien chi thay tai lieu duoc phep: " + await sp.textContent("main"));
 await sp.click("[data-tab=notices]"); await sp.waitForSelector("#noticesList");
 ok((await sp.textContent("#noticesList")).includes("Chao tat ca") && (await sp.textContent("#noticesList")).includes("Chi hoc vien") && !(await sp.textContent("#noticesList")).includes("Cho giao vien"), "hoc vien thay thong bao danh cho minh");
+await sp.click("#changePassword"); await sp.fill("#pwCurrent", "sai-mat-khau"); await sp.fill("#pwNext", "hv-mat-khau-2"); await sp.fill("#pwAgain", "hv-mat-khau-3"); await sp.click("#passwordDialog button[type=submit]");
+ok((await sp.textContent("#passwordDialog .msg")).includes("do not match"), "doi mat khau: hai o moi phai giong nhau");
+await sp.fill("#pwAgain", "hv-mat-khau-2"); await sp.click("#passwordDialog button[type=submit]"); await sp.waitForFunction(() => /not right/.test(document.querySelector("#passwordDialog .msg").textContent)); ok(true, "doi mat khau: sai mat khau hien tai thi bao");
+await sp.fill("#pwCurrent", "hv-mat-khau-1"); await sp.click("#passwordDialog button[type=submit]"); await sp.waitForSelector("#passwordDialog[open]", { state: "hidden" });
+await sp.goto("http://localhost:5173/index.html"); await sp.waitForURL("**/app.html**"); await sp.waitForSelector("#studentHero"); ok(true, "dang con dang nhap thi vao thang trang cua minh");
+await sp.click("#out"); await sp.waitForURL("**/index.html**"); await sp.fill("#username", "es112"); await sp.fill("#password", "hv-mat-khau-2"); await sp.click("#loginForm button"); await sp.waitForURL("**/app.html**"); await sp.waitForSelector("#studentHero"); ok(true, "dang nhap bang mat khau moi");
 ok(serrors.length === 0, "trang hoc vien khong loi JS: " + serrors.join(" | "));
 await ctx3.close();
 
@@ -534,6 +546,10 @@ await page.click("dialog button[type=submit]"); await page.waitForSelector("dial
 ok((await page.textContent("tr[data-tuition]")).includes("Paid in full") && (await page.textContent("#tuKpis")).includes("100%"), "trang thai chuyen sang hoan thanh"); await shot(page, "admin-tuition");
 await page.click("#tuAdd"); await page.selectOption("#tuStudent", "ES112"); await page.selectOption("#tuEnroll", enr0); await page.fill("#tuFee", "5000000"); await page.click("dialog button[type=submit]");
 await page.waitForFunction(() => /already has a fee record/.test(document.querySelector("dialog .msg")?.textContent || "")); ok(true, "khong cho tao trung hoc phi cho cung mot goi"); await page.click("dialog button.s");
+await fdb.doc("tuition/ES9001_2026-09-20").set({ sc: "ES9001", agencyId: "SMART-ALPHA", packageLabel: "ESL", totalFee: 3000000, installments: [] });
+await page.click("nav button[data-nav=payroll]"); await page.click("nav button[data-nav=tuition]"); await page.click("[data-pay='ES9001_2026-09-20']");
+ok((await page.inputValue("#pyAmount")) === "3000000", "nut + Payment dien san so con no"); await page.fill("#pyAmount", "1000000"); await page.fill("#pyReceipt", "PT-9"); await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+{ const t = (await fdb.doc("tuition/ES9001_2026-09-20").get()).data(); ok(t.installments.length === 1 && t.installments[0].amount === 1000000 && t.installments[0].receiptNo === "PT-9" && t.totalFee === 3000000 && (await page.textContent("tr[data-tuition='ES9001_2026-09-20']")).includes("2,000,000"), "ghi mot dot dong ngay tu dong: " + JSON.stringify(t)); }
 await page.fill("#tuSearch", "zzzz"); ok((await page.locator("tr[data-tuition]").count()) === 0, "loc hoc phi theo ten"); await page.fill("#tuSearch", "");
 
 await fdb.doc(`agencies/${stuAgency}`).set({ commissionRate: 20 }, { merge: true });
@@ -544,7 +560,7 @@ const ctx4 = await browser.newContext(); const ap = await ctx4.newPage(); const 
 await routeFirebase(ctx4);
 await ap.goto("http://localhost:5173/index.html"); await ap.fill("#username", "agtest"); await ap.fill("#password", "ag-mat-khau-1"); await ap.click("#loginForm button");
 await ap.waitForURL("**/app.html**"); await ap.waitForSelector("#agencyStudentCards .agency-stu-card", { timeout: 8000 }).catch(async () => { console.log("AGENCY FAIL:", await ap.textContent("body"), aerrors.join(" | ")); process.exit(2); });
-ok((await ap.textContent("#agencyHero")).includes("20%") && (await ap.locator("#agencyStudentCards [data-sc=ES112]").count()) === 1, "agency thay the hoc vien va ty le hoa hong 20% cua minh"); await shot(ap, "agency-students");
+ok((await ap.textContent(".sidebar-role-card")).includes("20%") && (await ap.locator("#agencyStudentCards [data-sc=ES112]").count()) === 1, "agency thay the hoc vien va ty le hoa hong 20% cua minh"); await shot(ap, "agency-students");
 ok((await ap.locator("#reportKpis .kpi-card").count()) === 4 && (await ap.textContent("#reportKpis")).includes("Classes taken") && (await ap.locator("#perfChart").count()) === 1, "agency co 4 chi so (tien do khoa hoc, RC hien tai...)");
 await ap.click("#dossierInline [data-dtab=rc1]"); await ap.waitForSelector("[data-eval='1']"); ok((await ap.textContent("[data-eval='1']")).includes("B1") && (await ap.locator("[data-evsave], textarea").count()) === 0, "agency xem danh gia da duyet, chi doc");
 await ap.click("[data-tab=finance]"); await ap.waitForSelector("#agFinKpis"); await shot(ap, "agency-finance");
@@ -557,7 +573,7 @@ ok(aerrors.length === 0, "trang agency khong loi JS: " + aerrors.join(" | ")); a
 
 await page.click("nav button[data-nav=students]"); await page.waitForSelector("#tblSearch");
 const nAll = await page.locator("tbody tr[data-id]").count(); await page.fill("#tblSearch", "zzzz-khong-co");
-ok(nAll >= 1 && (await page.locator("tbody tr[data-id]").count()) === 0 && (await page.textContent("#tblCount")).includes("Showing 0/"), "tab Hoc vien: o tim kiem loc duoc");
+ok(nAll >= 1 && (await page.locator("tbody tr[data-id]").count()) === 0 && (await page.textContent("#tblCount")).includes("0 of "), "tab Hoc vien: o tim kiem loc duoc");
 await page.fill("#tblSearch", ""); ok((await page.locator("tbody tr[data-id]").count()) === nAll, "xoa o tim kiem hien lai du lieu");
 // bam ten hoc vien mo ho so lop; bam giao vien / agency liet ke hoc vien cua ho
 await page.click("tr[data-id=ES112] [data-drill]"); await page.waitForSelector("#dossierInline [data-dtab=general]");
@@ -583,6 +599,23 @@ await page.waitForSelector("tr[data-teacher=T2]", { timeout: 8000 });
 await page.fill("input[data-allow=T2]", "70000"); await page.press("input[data-allow=T2]", "Tab"); await page.waitForFunction(() => /70,000/.test(document.querySelector("#payTotal")?.textContent || ""), null, { timeout: 8000 });
 ok((await fdb.doc("allowances/T2_2026-11").get()).data()?.amount === 70000, "admin nhap phu cap giao vien theo thang"); ok((await page.textContent("#payTotal")).includes("bonus"), "tong chi gom phu cap");
 ok((await page.textContent("main")).includes("Total") && (await page.locator("#payCsv").count()) === 1, "tab Luong tinh duoc luong thang 11: " + (await page.textContent("main")).slice(0, 200));
+// Goi moi (gia han), loc goi qua han, tim nhanh hoc vien, hoc bu tu buoi huy, trang Homework cua admin
+await fdb.doc("enrollments/ES112_2026-11-01").set({ endDate: "2026-11-30", status: "OnGoing" }, { merge: true });
+await page.click("nav button[data-nav=dashboard]"); await page.click("[data-todo=overdue] button"); await page.waitForSelector("tr[data-id=ES112]");
+ok((await page.inputValue("[data-filter=package]")) === "overdue" && (await page.textContent("tr[data-id=ES112]")).includes("Past end date"), "Overview mo dung danh sach goi qua han");
+await act("ES112", "[data-extend]"); await page.waitForSelector("#exStart"); ok((await page.inputValue("#exCourse")) === "IELTS_SP" && (await page.inputValue("#exClose")) === "yes", "goi moi dien san theo goi cu, goi y ket thuc goi qua han");
+await page.fill("#exEnd", "2020-01-01"); await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /before the start/.test(document.querySelector("dialog .msg")?.textContent || ""));
+await page.fill("#exEnd", "2027-12-31"); await page.fill("#exSessions", "30"); const exStart = await page.inputValue("#exStart"); await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+{ const n = (await fdb.doc(`enrollments/ES112_${exStart}`).get()).data(), o = (await fdb.doc("enrollments/ES112_2026-11-01").get()).data(); ok(n?.status === "OnGoing" && n.kind === "Extend" && n.sessions === 30 && n.endDate === "2027-12-31" && o.status === "End", "tao goi moi va ket thuc goi cu: " + JSON.stringify([n, o.status])); }
+await page.fill("#findStudent", "thuy b"); await page.press("#findStudent", "Enter"); await page.waitForSelector("#dossierInline"); ok((await page.textContent("#dossierInline")).includes("Pham Thanh Thuy B"), "tim nhanh hoc vien tren thanh dau trang"); await page.click("#dossierClose");
+const MK = `ES112_${MON}_cx`; await fdb.doc(`sessions/${MK}`).set({ teacherId: "T2", scs: ["ES112"], agencyIds: ["KEEP"], date: MON, time: "15:00", minutes: 50, attendance: { ES112: "Cancelled" }, source: "test" });
+await page.click("nav button[data-nav=sessions]"); await page.waitForSelector(`[data-book-makeup="${MK}"]`); await page.click("[data-chip=makeup]"); ok((await page.locator("tr[data-session]").count()) >= 1, "chip No make-up yet loc buoi huy chua hoc bu");
+await page.click(`[data-book-makeup="${MK}"]`); await page.fill("#mkDate", D2); await page.fill("#mkTime", "09:00"); await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+{ const m = (await fdb.doc(`sessions/ES112_${D2}_0900_mk`).get()).data(); ok(m?.makeupOf === MK && m.teacherId === "T2" && m.minutes === 50, "dat hoc bu ngay tu buoi huy: " + JSON.stringify(m)); }
+await page.waitForSelector(`tr[data-session="${MK}"]`); await page.click(`[data-book-makeup="${MK}"]`); await page.fill("#mkDate", D1); await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /already booked/.test(document.querySelector("dialog .msg")?.textContent || "")); ok(true, "khong dat hoc bu hai lan cho mot buoi huy"); await page.click("dialog button.s");
+await page.click("[data-range=month]"); await page.waitForSelector("[data-range=month].on"); ok((await page.inputValue("#seFrom")).endsWith("-01"), "nut This month dat dung khoang ngay");
+await fdb.doc(`sessions/${MK}`).delete(); await fdb.doc(`sessions/ES112_${D2}_0900_mk`).delete();
+await page.click("nav button[data-nav=homework]"); await page.waitForFunction(() => /Unit 1 check/.test(document.querySelector("#view-homework")?.textContent || "")); ok((await page.textContent("#view-homework")).includes("Miles"), "admin thay bo cau hoi homework cua giao vien, kem ten");
 await page.click("nav button[data-nav=schedule]"); await page.waitForSelector("#rcBtn"); await page.click("#rcBtn"); await page.waitForSelector("#rcApply");
 ok((await page.textContent("dialog")).includes("Cancelled classes without make-up"), "hop thoai RC va hoc bu mo duoc");
 await page.click("#rcApply"); await page.waitForFunction(() => document.querySelector("dialog .msg")?.textContent.includes("Done"), null, { timeout: 8000 });
@@ -592,7 +625,7 @@ ok(errors.filter((e) => !/emulator|Failed to load resource/i.test(e)).length ===
 if (process.env.TOUR) {   // chup toan trang moi muc menu cua 4 vai tro (de so voi file mau)
   try { await page.click("dialog button.s:has-text('Close')", { timeout: 500 }); } catch {}
   const login = async (u, pw, url) => { const c = await browser.newContext(); await routeFirebase(c); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", u); await p.fill("#password", pw); await p.click("#loginForm button"); await p.waitForURL("**/app.html**"); if (url) await p.goto(url); await p.waitForSelector("nav [data-nav]"); await p.waitForTimeout(1500); return p; };
-  const roles = [["admin", page], ["teacher", await login("t2", "gv-mat-khau-1", `http://localhost:5173/app.html?week=${MON}`)], ["student", await login("es112", "hv-mat-khau-1")], ["agency", await login("agtest", "ag-mat-khau-1")]];
+  const roles = [["admin", page], ["teacher", await login("t2", "gv-mat-khau-1", `http://localhost:5173/app.html?week=${MON}`)], ["student", await login("es112", "hv-mat-khau-2")], ["agency", await login("agtest", "ag-mat-khau-1")]];
   for (const [tag, pg] of roles) for (const w of [1280, 390]) {
     const H = w < 600 ? 800 : 1500;
     await pg.setViewportSize({ width: w, height: H });

@@ -2,7 +2,7 @@
 // Rules and storage are in class-materials-core.js.
 import { doc, updateDoc } from "./firebase.js";
 import { itemsFor, mergeEdit, MAX_CLASS_MATERIALS } from "./class-materials-core.js";
-import { h, safeUrl, norm } from "./dom.js";
+import { h, safeUrl, norm, dialogEl } from "./dom.js";
 import { typeLabel } from "./materials-view.js";
 
 // a row of link chips; empty list shows `empty` (or nothing)
@@ -15,8 +15,8 @@ export function materialLinks(list, { empty = null, attrs = {} } = {}) {
 // The dialog. teacherId set = a teacher (sees and edits their own items and the shared ones); empty = admin (edits all).
 // library: rows of /materials to pick from. onSaved(newList) after the student doc is written.
 export function openClassMaterials({ db, sc, student, library = [], teacherId = "", teacherNames = {}, by = "", onSaved = () => {} }) {
-  let dlg = document.getElementById("classMatDialog");
-  if (!dlg) { dlg = h("dialog", { id: "classMatDialog", class: "class-mat-dialog" }); document.body.append(dlg); dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); }
+  const dlg = dialogEl("classMatDialog", "class-mat-dialog");
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
   const all = Array.isArray(student?.classMaterials) ? student.classMaterials : [];
   let items = (teacherId ? itemsFor(student, teacherId) : all).map((x) => ({ ...x }));
   const others = teacherId ? all.filter((it) => it.teacherId && it.teacherId !== teacherId) : [];

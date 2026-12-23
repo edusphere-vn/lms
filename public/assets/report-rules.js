@@ -6,6 +6,8 @@
 //  - for each teacher + student, the next report opens only after the previous one is complete,
 //    and a report never opens before the class has started.
 // Classes before the start date (imported history) keep the old behaviour.
+import { vnNow } from "./time-core.js";
+
 export const DEFAULT_RULES_FROM = "2026-12-14";
 export const rulesFrom = (config) => (/^\d{4}-\d{2}-\d{2}$/.test(config?.report_rules_from?.value || "") ? config.report_rules_from.value : DEFAULT_RULES_FROM);
 export const rulesApply = (s, from) => !!s.date && s.date >= from;
@@ -33,7 +35,7 @@ export const MISSING_LABEL = { attendance: "attendance", photo: "class photo", p
 export const isComplete = (s) => missingParts(s).length === 0;
 
 const startOf = (s) => (s.date || "") + "T" + (s.time || "00:00");
-const nowKey = (now) => { const d = new Date(now); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+const nowKey = (now) => { const n = vnNow(now); return `${n.date}T${n.time}`; };   // class times are Vietnam time wherever the teacher is
 
 // Why a report cannot be opened yet: null (open), { kind: "future" } or { kind: "previous", prev }.
 // sessions: the classes the caller can see (a teacher sees only their own).

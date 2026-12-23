@@ -42,7 +42,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
       btn("Auto", () => setKind(undefined), "kAuto"), btn("Not available", () => setKind("na"), "kNa"), btn("Reserved", () => setKind("res"), "kRes")), status);
   const actions = dlg ? h("div", { class: "actions" },
     h("button", { class: "btn btn-secondary", id: "skdImportBtn", type: "button", onclick: () => openScheduleImport({ db, h, dlg, reload }) }, "Import from Excel"),
-    h("button", { class: "btn btn-secondary", id: "rcBtn", type: "button", onclick: () => openRcTools({ db, h, dlg }) }, "Cycles & make-ups"),
+    h("button", { class: "btn btn-secondary", id: "rcBtn", type: "button", onclick: () => openRcTools({ db, dlg }) }, "Cycles & make-ups"),
     h("button", { class: "btn btn-primary", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "✓ Create classes from schedule")) : null;
   main.append(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, tabs), actions),
     h("div", { class: "card" }, toolbar,

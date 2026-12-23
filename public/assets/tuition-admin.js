@@ -1,10 +1,9 @@
 // Quản lý → Học phí (admin): mỗi gói học một bản ghi gồm tổng học phí, các đợt đã đóng (số biên lai, ngày, số tiền) và hạn đóng.
 // Học viên xem học phí của mình, agency xem của học viên mình (kèm hoa hồng); giáo viên không xem được.
-import { collection, getDocs, doc, setDoc, deleteDoc } from "./firebase.js";
+import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from "./firebase.js";
 import { rowsOf } from "./data.js";
-import { h, dmy, vnd, pill, toast, todayIso, downloadText, csvCell, norm } from "./dom.js";
+import { h, dmy, vnd, pill, toast, todayIso, downloadText, csvCell, norm, kpi, plural, formDialog } from "./dom.js";
 import { paidOf, debtOf, statusOf, isOverdue, STATUS_TEXT, STATUS_PILL, totalsOf, validateTuition, lastPayment } from "./tuition-core.js";
-
 
 export async function renderTuition(main, { db, dlg, alive = () => true }) {
   const [tu, ss, es, ags] = await Promise.all([getDocs(collection(db, "tuition")), getDocs(collection(db, "students")), getDocs(collection(db, "enrollments")), getDocs(collection(db, "agencies"))]);
@@ -13,32 +12,48 @@ export async function renderTuition(main, { db, dlg, alive = () => true }) {
   const enrolls = rowsOf(es).sort((a, b) => (b.startDate || "").localeCompare(a.startDate || ""));
   let rows = rowsOf(tu).sort((a, b) => (students[a.sc]?.fullName || a.sc).localeCompare(students[b.sc]?.fullName || b.sc));
   const today = todayIso();
-  const search = h("input", { type: "search", id: "tuSearch", class: "input-control", placeholder: "Student name or code", style: "width:240px" });
-  const st = h("select", { id: "tuStatus", style: "width:auto" }, [["", "All statuses"], ["paid", STATUS_TEXT.paid], ["partial", STATUS_TEXT.partial], ["pending", STATUS_TEXT.pending], ["overdue", "Overdue"]].map(([v, l]) => h("option", { value: v }, l)));
-  const ag = h("select", { id: "tuAgency", style: "width:auto" }, h("option", { value: "" }, "All agencies"), Object.entries(agencies).map(([v, l]) => h("option", { value: v }, l)));
-  const kpis = h("div", { class: "kpi-grid", id: "tuKpis" }), tbody = h("tbody", {}), count = h("span", { class: "note", id: "tuCount" });
+  const search = h("input", { type: "search", id: "tuSearch", class: "input-control", placeholder: "Student name or code" });
+  const st = h("select", { id: "tuStatus", class: "input-control" }, [["", "All statuses"], ["paid", STATUS_TEXT.paid], ["partial", STATUS_TEXT.partial], ["pending", STATUS_TEXT.pending], ["overdue", "Overdue"]].map(([v, l]) => h("option", { value: v }, l)));
+  const ag = h("select", { id: "tuAgency", class: "input-control" }, h("option", { value: "" }, "All agencies"), Object.entries(agencies).map(([v, l]) => h("option", { value: v }, l)));
+  const kpis = h("div", { class: "kpi-strip", id: "tuKpis" }), tbody = h("tbody", {}), count = h("span", { class: "note", id: "tuCount" });
   const view = () => { const q = norm(search.value); return rows.filter((r) => (!q || norm(`${students[r.sc]?.fullName || ""} ${r.sc}`).includes(q)) && (!ag.value || r.agencyId === ag.value)
     && (!st.value || (st.value === "overdue" ? isOverdue(r, today) : statusOf(r) === st.value))); };
-  const kpi = (label, val, sub, kind) => h("div", { class: "kpi-card" }, h("div", { class: "kpi-top", style: "display:flex;justify-content:space-between" }, h("span", { class: "kpi-label" }, label), pill(sub, kind)), h("div", { class: "kpi-val" }, val));
   const paint = () => {
     const list = view(), t = totalsOf(rows), od = rows.filter((r) => isOverdue(r, today)).length;
-    kpis.replaceChildren(kpi("Total fees", vnd(t.totalFee), `${rows.length} packages`, "indigo"), kpi("Collected", vnd(t.paid), `${t.ratio}%`, "emerald"), kpi("Owed", vnd(t.debt), "Still to collect", "rose"), kpi("Past due date", od, "packages", od ? "amber" : "slate"));
-    count.textContent = `${list.length}/${rows.length} records`;
+    kpis.replaceChildren(kpi("Total fees", vnd(t.totalFee), plural(rows.length, "package")), kpi("Collected", vnd(t.paid), `${t.ratio}% of total fees`), kpi("Owed", vnd(t.debt), "Still to collect"),
+      kpi("Past due date", od, od ? "Show these packages" : "Nothing late", { tone: od ? "warn" : "", onclick: () => { st.value = "overdue"; paint(); } }));
+    count.textContent = `${list.length} of ${plural(rows.length, "record")}`;
     tbody.replaceChildren(...(list.length ? list.map((r) => { const s = statusOf(r), over = isOverdue(r, today);
       return h("tr", { "data-tuition": r.id },
-        h("td", {}, h("strong", {}, students[r.sc]?.fullName || r.sc), h("div", { class: "note mono" }, r.sc)), h("td", {}, r.packageLabel || r.courseId || ""), h("td", { class: "mono" }, vnd(r.totalFee)), h("td", { class: "mono", style: "color:var(--emerald)" }, vnd(paidOf(r))),
-        h("td", { class: "mono", style: debtOf(r) ? "color:var(--rose)" : "" }, vnd(debtOf(r))), h("td", { class: "mono" }, r.dueDate ? dmy(r.dueDate) : "—"), h("td", {}, pill(STATUS_TEXT[s], STATUS_PILL[s]), over ? [" ", pill("Overdue", "amber")] : null),
-        h("td", { class: "act" }, h("button", { class: "btn btn-secondary btn-xs", type: "button", "data-edit": r.id, onclick: () => openForm(r) }, "Edit"), h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => del(r) }, "Delete")));
-    }) : [h("tr", {}, h("td", { colspan: "8", class: "note" }, rows.length ? "No records match the filters." : "No fees yet. Click “+ Add fee” to enter one."))]));
+        h("td", {}, h("strong", {}, students[r.sc]?.fullName || r.sc), h("div", { class: "cell-sub" }, [r.sc, r.packageLabel || r.courseId].filter(Boolean).join(", "))), h("td", { class: "mono" }, vnd(r.totalFee)), h("td", { class: "mono good" }, vnd(paidOf(r))),
+        h("td", { class: "mono" + (debtOf(r) ? " bad" : "") }, vnd(debtOf(r))), h("td", { class: "mono" }, r.dueDate ? dmy(r.dueDate) : "—"), h("td", {}, pill(STATUS_TEXT[s], STATUS_PILL[s]), over ? [" ", pill("Overdue", "amber")] : null),
+        h("td", { class: "actions-cell" }, debtOf(r) ? h("button", { class: "btn btn-primary btn-xs", type: "button", "data-pay": r.id, onclick: () => addPayment(r) }, "+ Payment") : null, h("button", { class: "btn btn-secondary btn-xs", type: "button", "data-edit": r.id, onclick: () => openForm(r) }, "Edit"), h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => del(r) }, "Delete")));
+    }) : [h("tr", {}, h("td", { colspan: "7", class: "note" }, rows.length ? "No records match the filters." : "No fees yet. Use + Add fee to enter one."))]));
   };
   for (const el of [st, ag]) el.onchange = paint; search.oninput = paint;
-  const csv = () => downloadText(`hoc-phi-${today}.csv`, [["Code", "Student", "Agency", "Package", "Total fee", "Paid", "Owed", "Due date", "Last payment", "Status"].map(csvCell).join(",")]
+  const csv = () => downloadText(`fees-${today}.csv`, [["Code", "Student", "Agency", "Package", "Total fee", "Paid", "Owed", "Due date", "Last payment", "Status"].map(csvCell).join(",")]
     .concat(view().map((r) => [r.sc, students[r.sc]?.fullName || "", r.agencyId || "", r.packageLabel || "", r.totalFee || 0, paidOf(r), debtOf(r), r.dueDate || "", lastPayment(r), STATUS_TEXT[statusOf(r)]].map(csvCell).join(","))).join("\n"));
 
   async function del(r) {
-    dlg.replaceChildren(h("h3", {}, "Delete fee record"), h("p", {}, `Delete the fee for ${students[r.sc]?.fullName || r.sc} (${r.packageLabel || r.id}) with ${(r.installments || []).length} payments? This cannot be undone.`),
+    dlg.replaceChildren(h("h3", {}, "Delete fee record"), h("p", {}, `Delete the fee for ${students[r.sc]?.fullName || r.sc} (${r.packageLabel || r.id}) with ${plural((r.installments || []).length, "payment")}? This cannot be undone.`),
       h("div", { class: "row" }, h("button", { class: "s", type: "button", onclick: () => dlg.close() }, "Cancel"), h("button", { class: "p danger", type: "button", id: "tuDelGo", onclick: async () => { await deleteDoc(doc(db, "tuition", r.id)); rows = rows.filter((x) => x.id !== r.id); dlg.close(); paint(); toast("Deleted"); } }, "Delete")));
     dlg.showModal();
+  }
+  // Một đợt đóng tiền, ghi thẳng từ dòng của học viên (mặc định đúng số còn nợ, hôm nay)
+  function addPayment(r) {
+    const amount = h("input", { id: "pyAmount", type: "number", min: "1", step: "any", value: debtOf(r), required: true }), date = h("input", { id: "pyDate", type: "date", value: today, required: true });
+    const receipt = h("input", { id: "pyReceipt", placeholder: "Optional" }), method = h("input", { id: "pyMethod", value: r.installments?.at(-1)?.method || "", placeholder: "E.g. bank transfer" });
+    formDialog(dlg, {
+      title: `Add payment: ${students[r.sc]?.fullName || r.sc}`, submitText: "Add payment", intro: `${r.packageLabel || r.courseId || "Package"}. Owed: ${vnd(debtOf(r))}.`,
+      fields: [["Amount (VND)", amount], ["Date", date], ["Receipt no.", receipt], ["Method", method]],
+      onSubmit: async () => {
+        const inst = { receiptNo: receipt.value.trim(), date: date.value, amount: Number(amount.value) || 0, method: method.value.trim(), note: "" };
+        if (inst.amount <= 0) return "Enter the amount.";
+        const next = { ...r, installments: [...(r.installments || []), inst] }, bad = validateTuition(next)[0]; if (bad) return bad;
+        await updateDoc(doc(db, "tuition", r.id), { installments: next.installments, updatedAt: Date.now() });
+        rows = rows.map((x) => (x.id === r.id ? next : x)); paint(); toast("Payment added"); return "";
+      },
+    });
   }
   function openForm(rec) {
     const editing = !!rec, msg = h("div", { class: "msg err", role: "alert" }), insts = (rec?.installments || []).map((i) => ({ ...i }));
@@ -75,8 +90,8 @@ export async function renderTuition(main, { db, dlg, alive = () => true }) {
     });
     dlg.replaceChildren(form); dlg.showModal(); fillEnr(); paintInst();
   }
-  main.replaceChildren(h("div", { class: "bar" }, h("h2", {}, "Fees"), h("div", { class: "page-actions" }, h("button", { class: "btn btn-secondary", id: "tuCsv", type: "button", onclick: csv }, "Export CSV"), h("button", { class: "btn btn-primary", id: "tuAdd", type: "button", onclick: () => openForm() }, "+ Add fee"))),
-    kpis, h("div", { class: "card" }, h("div", { class: "toolbar-row", style: "padding:14px 16px" }, h("div", { class: "filter-group" }, search, st, ag), count),
-      h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Student", "Package", "Total fee", "Paid", "Owed", "Due date", "Status", ""].map((t) => h("th", {}, t)))), tbody))));
+  main.replaceChildren(kpis, h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, st, ag, count), h("div", { class: "actions" }, h("button", { class: "btn btn-secondary", id: "tuCsv", type: "button", onclick: csv }, "Download CSV"), h("button", { class: "btn btn-primary", id: "tuAdd", type: "button", onclick: () => openForm() }, "+ Add fee"))),
+    h("div", { class: "card" },
+      h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Student", "Total fee", "Paid", "Owed", "Due date", "Status", ""].map((t) => h("th", {}, t)))), tbody))));
   paint();
 }

@@ -1,11 +1,11 @@
 // Homework on screen: question-set editor, "assign to a class" dialog, the teacher's Homework page (check and return)
 // and the student's Homework page (do, hand in, see the result). Storage rules are in hw-core.js.
-import { collection, doc, getDoc, query, setDoc, updateDoc, where } from "./firebase.js";
+import { collection, doc, getDoc, getDocs, limit, query, setDoc, updateDoc, where, writeBatch } from "./firebase.js";
 import { callApi, docs, uploadImage, imageUrl } from "./data.js";
 import { cleanSet, publicOf, ITEM_TYPES, typeName, needsPhoto, hwState, STATE_LABEL, defaultDue, subId } from "./hw-core.js";
 import { shrinkImage } from "./proof.js";
 import { readDraft, keepDraft, dropDraft } from "./local-draft.js";
-import { h, dmy, pill, toast, norm, safeUrl, todayIso, plural, dialogEl } from "./dom.js";
+import { h, dm, dmy, dayName, addDays, byTime, pill, toast, norm, safeUrl, todayIso, plural, dialogEl } from "./dom.js";
 
 // ---------- shared ----------
 const dialog = () => dialogEl("hwDialog", "class-mat-dialog hw-dialog");
@@ -20,7 +20,7 @@ function photoImg(user, sessionId, sc, key) {
 
 // ---------- question-set editor (teacher or admin) ----------
 // set: existing { id, ...data } or null. Saves hw_sets/{id} (with answers) and hw_public/{id} (without).
-export function openSetEditor({ db, set = null, teacherId = "", courses = [], onSaved = () => {} }) {
+export function openSetEditor({ db, set = null, teacherId = "", courses = [], onSaved = () => {}, onDeleted = null }) {
   const dlg = dialog(), msg = h("span", { class: "note", role: "status" });
   const items = (set?.items || [{ t: "mcq", q: "", options: ["", ""], answer: 0 }]).map((x) => ({ ...x, options: x.options ? [...x.options] : undefined }));
   const title = h("input", { class: "input-control", id: "hwTitle", value: set?.title || "", placeholder: "e.g. Unit 3 vocabulary" });
@@ -62,11 +62,21 @@ export function openSetEditor({ db, set = null, teacherId = "", courses = [], on
       dlg.close(); toast(`Saved: ${clean.title}`); onSaved({ id, ...clean, teacherId: owner, updatedAt: at });
     } catch (err) { msg.className = "msg err"; msg.textContent = "Not saved: " + (err.code || err.message); save.disabled = false; }
   } }, "Save question set");
+  // only the admin can see every class, so only the admin can tell that a set is not in use
+  const del = set && onDeleted ? h("button", { type: "button", class: "btn btn-soft", id: "hwDeleteSet", onclick: async () => {
+    if (del.textContent === "Delete") { del.textContent = "Click again to delete"; return; }
+    del.disabled = true;
+    try {
+      if ((await getDocs(query(collection(db, "sessions"), where("hw.id", "==", set.id), limit(1)))).size) { msg.className = "msg err"; msg.textContent = "A class already uses this homework, so it stays."; del.hidden = true; return; }
+      const b = writeBatch(db); b.delete(doc(db, "hw_sets", set.id)); b.delete(doc(db, "hw_public", set.id)); await b.commit();
+      dlg.close(); toast(`Deleted: ${set.title}`); onDeleted();
+    } catch (err) { msg.className = "msg err"; msg.textContent = "Not deleted: " + (err.code || err.message); del.disabled = false; }
+  } }, "Delete") : null;
   dlg.replaceChildren(h("h3", {}, set ? "Edit homework" : "New homework"),
     h("p", { class: "note" }, "Write it once, then give it to any class. Students see the questions, never the answers."),
     h("div", { class: "fld-row" }, label("Title", title), label("Course", course)), h("div", { class: "fld-row" }, label("Level / topic", level), label("Note", note)),
     list, h("div", { style: "margin-top:8px" }, add),
-    h("div", { class: "class-mat-foot" }, msg, h("button", { type: "button", class: "btn btn-secondary", onclick: () => dlg.close() }, "Cancel"), save));
+    h("div", { class: "class-mat-foot" }, msg, del, h("button", { type: "button", class: "btn btn-secondary", onclick: () => dlg.close() }, "Cancel"), save));
   paint(); show(dlg);
 }
 
@@ -92,9 +102,8 @@ export function openAssign({ db, session, sets, teacherId = "", courses = [], na
     const x = sets.find((y) => y.id === picked);
     if (!x) { msg.className = "msg err"; msg.textContent = "Choose a homework first."; return; }
     if (!due.value) { msg.className = "msg err"; msg.textContent = "Choose the due date."; return; }
-    const hw = { id: x.id, title: x.title, due: due.value, at: Date.now(), n: (x.items || []).length, photo: needsPhoto(x) };
     save.disabled = true;
-    try { await updateDoc(doc(db, "sessions", session.id), { hw }); dlg.close(); toast(`Homework given: ${x.title}`); onSaved(hw); }
+    try { const hw = await giveSet(db, session, x, due.value); dlg.close(); onSaved(hw); }
     catch (err) { msg.className = "msg err"; msg.textContent = "Not saved: " + (err.code || err.message); save.disabled = false; }
   } }, "Give homework");
   const remove = session.hw?.id ? h("button", { type: "button", class: "btn btn-soft", id: "hwRemove", onclick: async () => {
@@ -104,6 +113,33 @@ export function openAssign({ db, session, sets, teacherId = "", courses = [], na
     h("div", { class: "class-mat-row" }, search, neu), box, h("div", { class: "class-mat-row" }, label("Due date", due)),
     h("div", { class: "class-mat-foot" }, msg, remove, h("button", { type: "button", class: "btn btn-secondary", onclick: () => dlg.close() }, "Cancel"), save));
   paint(); show(dlg);
+}
+
+// Give one set to a class, starting from the set: choose the class and the due date.
+// classes: the teacher's classes from last week to next week that are not closed, the nearest to today first.
+export const classesForHomework = (sessions, today) => sessions.filter((s) => !s.locked && s.kind !== "demo" && s.date >= addDays(today, -7) && s.date <= addDays(today, 7) && !(s.scs || []).every((sc) => s.attendance?.[sc] === "Cancelled"))
+  .sort((a, b) => Math.abs(new Date(a.date) - new Date(today)) - Math.abs(new Date(b.date) - new Date(today)) || byTime(a, b));
+function openGive({ db, set, classes, namesOf, onSaved }) {
+  const dlg = dialog(), msg = h("span", { class: "note", role: "status" });
+  const pick = h("select", { class: "input-control", id: "hwClass", onchange: () => sync() }, classes.map((s) => h("option", { value: s.id }, `${namesOf(s)}, ${dayName(s.date)} ${dm(s.date)} ${s.time || ""}`)));
+  const due = h("input", { type: "date", class: "input-control", id: "hwDue" }), now = () => classes.find((s) => s.id === pick.value);
+  const sync = () => { due.value = defaultDue(now().date); msg.className = "note"; msg.textContent = now().hw?.id ? `Replaces "${now().hw.title}" on this class.` : ""; };
+  const save = h("button", { type: "button", class: "btn btn-primary", id: "hwGiveSave", onclick: async () => {
+    if (!due.value) { msg.className = "msg err"; msg.textContent = "Choose the due date."; return; }
+    save.disabled = true;
+    try { const s = now(); s.hw = await giveSet(db, s, set, due.value); dlg.close(); onSaved(); }
+    catch (err) { msg.className = "msg err"; msg.textContent = "Not saved: " + (err.code || err.message); save.disabled = false; }
+  } }, "Give homework");
+  dlg.replaceChildren(h("h3", {}, `Give homework: ${set.title}`), h("p", { class: "note" }, "The student sees it on their Homework page."),
+    h("div", { class: "fld-row" }, label("Class", pick), label("Due date", due)),
+    h("div", { class: "class-mat-foot" }, msg, h("button", { type: "button", class: "btn btn-secondary", onclick: () => dlg.close() }, "Cancel"), save));
+  sync(); show(dlg);
+}
+// writes the pointer to the set on the class and returns it
+async function giveSet(db, session, set, due) {
+  const hw = { id: set.id, title: set.title, due, at: Date.now(), n: (set.items || []).length, photo: needsPhoto(set) };
+  await updateDoc(doc(db, "sessions", session.id), { hw }); toast(`Homework given: ${set.title}`);
+  return hw;
 }
 
 // the small homework line shown on a class (teacher report)
@@ -128,15 +164,17 @@ function answerView(it, i, sub, { showRight = false } = {}) {
     mark === true ? pill("Right", "emerald") : mark === false ? pill("Wrong", "rose") : null), body);
 }
 
+// onGive(set): shows "Give to a class" on each card (teacher).
 // The question sets as cards. teacherId "" = the centre (admin), who can edit every set; a teacher edits only their own.
-export function renderSets(el, { db, teacherId = "", courses, sets, teachers = {}, hint = "", onChange = () => {} }) {
-  const again = () => { onChange(); renderSets(el, { db, teacherId, courses, sets, teachers, hint, onChange }); };
-  const edit = (set) => openSetEditor({ db, set, teacherId, courses, onSaved: (n) => { if (set) Object.assign(set, n); else sets.unshift(n); again(); } });
+export function renderSets(el, { db, teacherId = "", courses, sets, teachers = {}, hint = "", onChange = () => {}, onGive = null }) {
+  const again = () => { onChange(); renderSets(el, { db, teacherId, courses, sets, teachers, hint, onChange, onGive }); };
+  const edit = (set) => openSetEditor({ db, set, teacherId, courses, onSaved: (n) => { if (set) Object.assign(set, n); else sets.unshift(n); again(); },
+    onDeleted: teacherId ? null : () => { sets.splice(sets.indexOf(set), 1); again(); } });
   const owner = (x) => (x.teacherId === teacherId ? null : h("span", { class: "note" }, x.teacherId ? `By ${teachers[x.teacherId] || "another teacher"}` : "From the centre"));
   const card = (x) => h("div", { class: "material-card", "data-set": x.id },
     h("div", { class: "spread" }, pill(plural((x.items || []).length, "question"), "blue"), h("span", { class: "note" }, x.courseId || "All courses")),
     h("div", {}, h("h4", { class: "card-name" }, x.title), h("p", { class: "note" }, [...new Set((x.items || []).map((it) => typeName(it.t)))].join(", "))),
-    h("div", { class: "spread" }, !teacherId || x.teacherId === teacherId ? h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-edit-set": x.id, onclick: () => edit(x) }, "Edit") : null, owner(x)));
+    h("div", { class: "spread" }, onGive ? h("button", { type: "button", class: "btn btn-primary btn-xs", "data-give-set": x.id, onclick: () => onGive(x) }, "Give to a class") : null, !teacherId || x.teacherId === teacherId ? h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-edit-set": x.id, onclick: () => edit(x) }, "Edit") : null, owner(x)));
   el.replaceChildren(h("div", { class: "page-toolbar" }, h("span", { class: "note" }, hint), h("button", { type: "button", class: "btn btn-primary btn-xs", id: "hwNewSetPage", onclick: () => edit(null) }, "+ New homework")),
     sets.length ? h("div", { class: "materials-grid", id: "hwSets" }, [...sets].sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0)).map(card)) : h("div", { class: "card note", id: "hwSets" }, "No homework yet. Make the first one, then give it to any class."));
 }
@@ -148,10 +186,10 @@ export async function renderTeacherHomework(el, ctx) {
   el.replaceChildren(h("p", { class: "note" }, "Loading homework..."));
   const subs = (await docs(query(collection(db, "hw_subs"), where("teacherId", "==", teacherId)))).filter((x) => x.submittedAt), sent = new Set(subs.map((x) => x.id));
   // homework given but not handed in, longest overdue first
-  const missing = (ctx.sessions || []).filter((s) => s.hw?.id).flatMap((s) => (s.scs || []).filter((sc) => !sent.has(subId(s.id, sc))).map((sc) => ({ s, sc }))).sort((a, b) => (a.s.hw.due || "").localeCompare(b.s.hw.due || ""));
-  let tab = "check", open = null;
+  const missing = () => ctx.sessions.filter((s) => s.hw?.id).flatMap((s) => (s.scs || []).filter((sc) => !sent.has(subId(s.id, sc))).map((sc) => ({ s, sc }))).sort((a, b) => (a.s.hw.due || "").localeCompare(b.s.hw.due || ""));
+  let tab, open = null;
   const chips = h("div", { class: "chips", id: "hwChips" }), body = h("div", {});
-  const counts = () => ({ check: subs.filter((x) => x.status !== "returned").length, missing: missing.length, done: subs.filter((x) => x.status === "returned").length, sets: ctx.sets.length });
+  const counts = () => ({ check: subs.filter((x) => x.status !== "returned").length, missing: missing().length, done: subs.filter((x) => x.status === "returned").length, sets: ctx.sets.length });
   function subRow(x) {
     const st = x.status === "returned" ? ["Checked", "emerald"] : ["To check", "amber"];
     const row = h("div", { class: "rep-row" + (open === x.id ? " open" : ""), "data-sub": x.id },
@@ -181,10 +219,18 @@ export async function renderTeacherHomework(el, ctx) {
     const c = counts();
     chips.replaceChildren(...[["check", "To check"], ["missing", "Not handed in"], ["done", "Checked"], ["sets", "Question sets"]].map(([k, l]) => h("button", { type: "button", class: "chip" + (tab === k ? " on" : ""), "data-hw-tab": k, onclick: () => { tab = k; open = null; paint(); } }, l, " ", h("span", { class: "count" }, String(c[k])))));
   }
+  // open on the first tab that has something in it
+  tab = ["check", "missing", "done"].find((k) => counts()[k]) || "sets";
+  // a class whose student already handed something in keeps its homework, so the answers still match the questions
+  function give(set) {
+    const answered = new Set(subs.map((x) => x.sessionId)), classes = classesForHomework(ctx.sessions, todayIso()).filter((s) => !answered.has(s.id));
+    if (!classes.length) { toast("No class this week that can take homework."); return; }
+    openGive({ db, set, classes, namesOf: (s) => s.scs.map(nameOf).join(", "), onSaved: paintChips });
+  }
   function paint() {
     paintChips();
-    if (tab === "sets") { renderSets(body, { db, teacherId, courses: ctx.courses, sets: ctx.sets, hint: "Your homework and the centre's. Make one, then give it to any class from Class reports.", onChange: paintChips }); return; }
-    if (tab === "missing") { body.replaceChildren(h("div", { class: "rep-list", id: "hwMissing" }, missing.length ? missing.map(missingRow) : h("p", { class: "note table-empty" }, "Everyone has handed in their homework."))); return; }
+    if (tab === "sets") { renderSets(body, { db, teacherId, courses: ctx.courses, sets: ctx.sets, hint: "Your homework and the centre's. Write one once, then give it to any class.", onChange: paintChips, onGive: give }); return; }
+    if (tab === "missing") { body.replaceChildren(h("div", { class: "rep-list", id: "hwMissing" }, missing().length ? missing().map(missingRow) : h("p", { class: "note table-empty" }, "Everyone has handed in their homework."))); return; }
     const list = subs.filter((x) => (tab === "check") === (x.status !== "returned")).sort((a, b) => (tab === "check" ? a.submittedAt - b.submittedAt : (b.returnedAt || 0) - (a.returnedAt || 0)));
     body.replaceChildren(h("div", { class: "rep-list", id: "hwSubs" }, ...(list.length ? list.map(subRow) : [h("p", { class: "note table-empty" }, tab === "check" ? "Nothing to check. Handed-in homework shows here." : "Nothing checked yet.")])));
   }

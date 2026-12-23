@@ -1,14 +1,13 @@
 // Teacher "Today": the classes of the day first (join, then write the report), then reports that wait, then tests that are due.
 import { classPhase, addMinutes } from "./time-core.js";
 import { MISSING_LABEL } from "./report-rules.js";
-import { monthPay } from "./teacher-pay.js";
-import { h, dm, dayName, byTime, vnd, pill, kpi, plural, safeUrl, cycleStrip } from "./dom.js";
+import { h, dm, dayName, byTime, pill, kpi, plural, safeUrl, cycleStrip } from "./dom.js";
 
 const PHASE = { now: ["On now", "blue"], next: ["Later today", "slate"], past: ["Report to do", "amber"] };
 const SHOW = 6;
 
 export function todayPage(t, el) {
-  const { today, sessions, students, nameOf } = t, ym = today.slice(0, 7), pay = monthPay(t, ym), rc = t.cycles();
+  const { today, sessions, students, nameOf } = t, rc = t.cycles();
   const todays = sessions.filter((x) => x.date === today).sort(byTime), done = todays.filter(t.doneOf).length;
   const waiting = t.waiting(), older = waiting.filter((x) => x.date < today);
   const names = (x) => x.scs.map((sc, i) => [i ? ", " : "", h("button", { type: "button", class: "name-link", onclick: () => t.openProfile([sc]) }, nameOf(sc))]);
@@ -39,9 +38,9 @@ export function todayPage(t, el) {
   el.replaceChildren(
     h("div", { class: "kpi-strip", id: "tStats" },
       kpi("Classes today", todays.length, todays.length ? `${done} of ${todays.length} reports done` : "Free day", { onclick: () => t.shell.show("schedule") }),
-      kpi("Reports to write", waiting.length, waiting.length ? "Not paid until complete" : "All reports are done", { tone: waiting.length ? "warn" : "", onclick: () => (waiting.length ? t.openReport(waiting[0].id) : t.shell.show("report")) }),
-      kpi(`Pay so far, ${ym.slice(5)}/${ym.slice(0, 4)}`, vnd(pay.sum), pay.incomplete ? `${plural(pay.incomplete, "class waits", "classes wait")} for a report` : pay.bonus ? `Includes bonus ${vnd(pay.bonus)}` : "Grows as you report classes", { onclick: () => t.shell.show("payroll") }),
-      kpi("My students", Object.keys(students).length, rc.due.length ? `${plural(rc.due.length, "test")} due` : "No test due", { onclick: () => t.shell.show("students") })),
+      kpi("Reports to write", waiting.length, waiting.length ? older.length ? `${older.length} from earlier days` : "All from today" : "All reports are done", { tone: waiting.length ? "warn" : "", onclick: () => (waiting.length ? t.openReport(waiting[0].id) : t.shell.show("report")) }),
+      kpi("Tests to write", rc.due.length, rc.near.length ? `${plural(rc.near.length, "student")} at class 9 of 10` : "Nobody at class 9 of 10", { tone: rc.due.length ? "warn" : "", onclick: rc.due.length ? () => t.openProfile([rc.due[0].sc], rc.due[0].last.id) : null }),
+      kpi("My students", Object.keys(students).length, "Reports, materials and class links", { onclick: () => t.shell.show("students") })),
     card("Today's classes", todays.length ? "Vietnam time first, Philippine time below it" : null, todays.length ? h("div", { class: "day-list", id: "todayList" }, todays.map(classRow)) : h("div", { class: "card-body note" }, "No classes today.")),
     h("div", { class: "overview-split" },
       card("Reports from earlier days", older.length ? "Oldest first. Each student's next report opens after the previous one." : null,

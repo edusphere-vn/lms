@@ -231,6 +231,20 @@ test("dong bo lich: chi ghi phan thay doi, khong dung buoi da qua / da diem danh
   assert.equal(SG.diffSessions({ planned: [P("same", "2026-12-03")], existing: [E("same", "2026-12-03")], today: "2026-11-30" }).update.length, 0, "chay lai lan hai: khong ghi gi");
 });
 
+import { findClash } from "../public/assets/sessions-filter.js";
+test("one moved class: the schedule sync leaves it alone, and a new time is checked against the other classes of the day", () => {
+  const moved = { id: "S1_2026-12-03", date: "2026-12-04", time: "10:00", minutes: 25, teacherId: "T2", scs: ["S1"], agencyIds: [], source: "moved", attendance: {} };
+  const plan = { id: "S1_2026-12-03", data: { date: "2026-12-03", time: "20:00", minutes: 25, teacherId: "T1", scs: ["S1"], agencyIds: [], source: "schedule" } };
+  const d = SG.diffSessions({ planned: [plan], existing: [moved], today: "2026-11-30" }); assert.deepEqual([d.create.length, d.update.length, d.remove.length, d.kept], [0, 0, 0, 1]);
+  assert.deepEqual(SG.diffSessions({ planned: [], existing: [moved], today: "2026-11-30" }).remove, [], "a moved class is not removed when the grid changes");
+  const day = [{ id: "a", time: "10:00", minutes: 50, scs: ["S1"], teacherId: "T1", attendance: {} }, { id: "b", time: "12:00", minutes: 25, scs: ["S2"], teacherId: "T2", attendance: { S2: "Cancelled" } }];
+  assert.equal(findClash(day, { time: "10:30", minutes: 25, scs: ["S1"], teacherId: "T9" }).student.id, "a");
+  assert.equal(findClash(day, { time: "09:40", minutes: 25, scs: ["S3"], teacherId: "T1" }).teacher.id, "a");
+  assert.equal(findClash(day, { time: "10:50", minutes: 25, scs: ["S1"], teacherId: "T1" }), null, "back to back is fine");
+  assert.equal(findClash(day, { time: "12:00", minutes: 25, scs: ["S2"], teacherId: "T2" }), null, "a cancelled class leaves the time free");
+  assert.equal(findClash(day, { id: "a", time: "10:00", minutes: 25, scs: ["S1"], teacherId: "T1" }), null, "a class never clashes with itself");
+});
+
 import * as RC from "../public/assets/rc-core.js";
 test("RC: Present/Absent tinh, Cancelled khong, 10 buoi = 1 RC, xep theo ngay gio qua nhieu giao vien", () => {
   const ss = [];

@@ -6,14 +6,14 @@ import { collection, getDocs, doc, setDoc, query, where } from "./firebase.js";
 import { docs, rowsOf, soft, writeInBatches } from "./data.js";
 import { computePayroll, monthRange, payrollCsv } from "./payroll-core.js";
 import { rulesFrom, rulesApply, isComplete, MISSING_LABEL } from "./report-rules.js";
-import { h, pill, toast, downloadText, plural } from "./dom.js";
+import { h, pill, toast, downloadText, plural, todayIso } from "./dom.js";
 
 const money = (n) => Math.round(n || 0).toLocaleString("en-US");
 const back = (ym, months) => { const [y, m] = ym.split("-").map(Number), d = new Date(y, m - 1 - months, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; };
 
 export async function renderPayroll(main, { db, alive = () => true }) {
-  const now = new Date(), prev = now.getDate() >= 25 ? now : new Date(now.getFullYear(), now.getMonth() - 1, 1);   // late in the month: this month; early: last month (the one to close)
-  const ym = h("input", { type: "month", id: "payMonth", class: "input-control", value: `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}` });
+  const today = todayIso(), start = Number(today.slice(8)) >= 25 ? today : back(today.slice(0, 7), 1);   // late in the month: this month; early: last month (the one to close)
+  const ym = h("input", { type: "month", id: "payMonth", class: "input-control", value: start.slice(0, 7) });
   const go = h("button", { class: "btn btn-secondary", id: "payGo", type: "button" }, "Recalculate"), msg = h("div", { class: "msg", role: "status" }), out = h("div", {}), lockBadge = h("span", {}), acts = h("div", { class: "actions" }, go);
   main.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, ym, lockBadge), acts), msg, out);
   const say = (t, cls = "") => { msg.className = "msg " + cls; msg.textContent = t; };

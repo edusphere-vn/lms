@@ -1,7 +1,6 @@
 // Teacher "Class reports": one row per class of the week; opening a row shows the editor
 // (attendance, class photo, three report boxes, materials, homework).
 import { normName } from "./grid-core.js";
-import { sessionPay } from "./payroll-core.js";
 import { sessionStatus, attendancePill } from "./sessions-filter.js";
 import { rcOf, refreshRc } from "./dossier.js";
 import { cycleMarks } from "./report-core.js";
@@ -13,7 +12,7 @@ import { hwLine, openAssign } from "./homework.js";
 import { readDraft, keepDraft, dropDraft } from "./local-draft.js";
 import { doc, updateDoc } from "./firebase.js";
 import { callApi } from "./data.js";
-import { h, dm, dmy, iso, mondayOf, dateOf, addDays, thisMonday, weekLabel, endTime, vnd, pill, toast, dayName, byTime, cycleStrip, plural } from "./dom.js";
+import { h, dm, dmy, iso, mondayOf, dateOf, addDays, thisMonday, weekLabel, endTime, pill, toast, dayName, byTime, cycleStrip, plural } from "./dom.js";
 
 const TEXT = ["topic", "lesson", "feedback"];
 
@@ -26,27 +25,19 @@ export function reportsPage(t) {
   const kindOf = (s) => { const lk = t.lockFor(s), miss = t.missOf(s); return { all: true, todo: !lk && miss.length > 0 && !s.locked, photo: needsPhoto(s) && !hasPhoto(s) && rulesApply(s, from), done: !miss.length }; };
 
   // ---------- one row ----------
-  function payOf(s, lk) {
-    const p = sessionPay(s, t.rates, from);
-    if (p.status === "Cancelled") return ["No pay", "muted"];
-    if (lk?.kind === "future") return ["—", "muted"];
-    if (p.missing || (!p.status && rulesApply(s, from))) return ["Not paid", "bad"];
-    return p.status ? [p.amount.toLocaleString("en-US"), "good"] : ["—", "muted"];
-  }
   function photoCell(s, lk) {
-    if (lk) return h("span", { class: "note" }, lk.kind === "future" ? "After class" : "Locked");
-    if (!needsPhoto(s)) return h("span", { class: "note" }, sessionStatus(s) === "Cancelled" ? "Not needed" : "—");
+    if (lk || !needsPhoto(s)) return h("span", { class: "note" }, sessionStatus(s) === "Cancelled" ? "Not needed" : "—");
     if (!hasPhoto(s)) return pill("No photo", "rose");
     return photoThumb(user, s, { onClick: (e) => { e.stopPropagation(); openPhoto(user, s, { names: Object.fromEntries(s.scs.map((x) => [x, nameOf(x)])) }); } });
   }
   function row(s) {
-    const sc = s.scs[0], r = rcOf(s, sc), open = openId === s.id, lk = t.lockFor(s), miss = t.missOf(s), [pay, payKind] = payOf(s, lk);
+    const sc = s.scs[0], r = rcOf(s, sc), open = openId === s.id, lk = t.lockFor(s), miss = t.missOf(s);
     const about = [s.scs.length > 1 ? `Group (${s.scs.length})` : t.courseOf[sc]?.courseId, `${s.minutes || 25} min`, s.kind === "demo" ? "Trial" : s.makeupOf ? "Make-up" : null].filter(Boolean).join(" · ");
     const head = h("button", { type: "button", class: "rep-head", "aria-expanded": String(open), onclick: () => { openId = open ? null : s.id; repaint(); } },
       h("span", { class: "rep-date" }, h("b", {}, `${dayName(s.date)} ${s.date.slice(8)}`), h("span", { class: "mono note" }, s.time ? `${s.time}–${endTime(s.time, s.minutes || 25)}` : "—")),
       h("span", { class: "rep-who" }, h("b", {}, namesOf(s)), h("span", { class: "note" }, about)),
       h("span", { class: "rep-rc" }, r ? [cycleStrip(r.seq, cycleMarks(sessions, sc, r.no), { no: r.no }), h("span", { class: "note mono" }, `RC${r.no} · ${r.seq}/10`)] : h("span", { class: "note" }, "—")),
-      h("span", { class: "rep-att" }, lk ? pill("Locked", "slate") : pill(...attendancePill(sessionStatus(s)))), h("span", { class: "rep-photo" }, photoCell(s, lk)), h("span", { class: "rep-pay pay-" + payKind }, pay), h("span", { class: "chev", "aria-hidden": "true" }, open ? "▴" : "▾"));
+      h("span", { class: "rep-att" }, lk ? pill(lk.kind === "future" ? "Coming up" : "Locked", "slate") : pill(...attendancePill(sessionStatus(s)))), h("span", { class: "rep-photo" }, photoCell(s, lk)), h("span", { class: "chev", "aria-hidden": "true" }, open ? "▴" : "▾"));
     return h("div", { class: "rep-row" + (open ? " open" : "") + (lk ? " locked" : "") + (!miss.length ? " done" : ""), "data-id": s.id, "data-state": lk ? "locked" : miss.length ? "todo" : "done" }, head, open ? (lk ? lockedPanel(s, lk) : editor(s)) : null);
   }
   const lockedPanel = (s, lk) => h("div", { class: "rep-body rep-locked", "data-locked": s.id },
@@ -84,7 +75,7 @@ export function reportsPage(t) {
     function check() {
       const probe = { ...s, ...read() }, ruled = rulesApply(s, from), miss = ruled ? missingParts(probe) : s.scs.some((sc) => !att[sc]) ? ["attendance"] : [];
       rule.textContent = needsPhoto(probe) ? (ruled ? "(required)" : "(recommended)") : s.scs.every((sc) => att[sc] === "Cancelled") ? "(not needed)" : "(required for Present or Absent)";
-      if (readOnly) { msg.textContent = "Payroll for this class is closed."; return miss; }
+      if (readOnly) { msg.textContent = "This month is closed. You can read this report but not change it."; return miss; }
       save.disabled = miss.length > 0;
       if (miss.length || !aiText) { msg.className = miss.length ? "note warn" : "note good"; msg.textContent = miss.length ? `Still needed: ${miss.map((m) => MISSING_LABEL[m]).join(", ")}.` : "Ready to save."; }
       return miss;
@@ -118,27 +109,25 @@ export function reportsPage(t) {
   // ---------- the page ----------
   function render(el) {
     const box = h("div", { class: "rep-list", id: "weeklyReports" }), search = h("input", { type: "search", id: "tSearch", class: "input-control", placeholder: "Search students", oninput: () => paint() });
-    const label = h("strong", { id: "weekLabel" }), chips = h("div", { class: "chips", id: "repChips" }), summary = h("span", { class: "note", id: "paySummary" }), older = h("div", { id: "olderReports" });
+    const label = h("strong", { id: "weekLabel" }), chips = h("div", { class: "chips", id: "repChips" }), older = h("div", { id: "olderReports" });
     const go = (w) => { week = w; openId = null; paint(); };
     const nowBtn = h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => go(iso(thisMonday())) }, "This week");
     function paint() {
       const end = addDays(week, 6), q = normName(search.value), inWeek = sessions.filter((s) => s.date >= week && s.date <= end).sort(byTime), kinds = new Map(inWeek.map((s) => [s, kindOf(s)]));
       label.textContent = weekLabel(dateOf(week)); nowBtn.disabled = week === iso(thisMonday());
       chips.replaceChildren(...[["all", "All"], ["todo", "To do"], ["photo", "No photo"], ["done", "Done"]].map(([k, l]) => h("button", { type: "button", class: "chip" + (chip === k ? " on" : ""), "aria-pressed": String(chip === k), "data-chip": k, onclick: () => { chip = k; paint(); } }, l, " ", h("span", { class: "count" }, String(inWeek.filter((s) => kinds.get(s)[k]).length)))));
-      const pays = inWeek.map((s) => sessionPay(s, t.rates, from)), wait = pays.filter((p) => p.missing).length;
-      summary.replaceChildren("Paid this week: ", h("b", {}, vnd(pays.reduce((a, p) => a + p.amount, 0))), wait ? h("span", { class: "bad" }, `, ${plural(wait, "class waits", "classes wait")} for a report`) : "");
       const past = t.waiting().filter((s) => s.date < week);
       older.replaceChildren(...(past.length ? [h("div", { class: "strip-note" }, h("span", {}, `${plural(past.length, "report")} from earlier weeks still to write.`), h("button", { type: "button", class: "btn btn-secondary btn-xs", id: "olderOpen", onclick: () => t.openReport(past[0].id) }, `Open the oldest (${dm(past[0].date)})`))] : []));
       const shown = inWeek.filter((s) => kinds.get(s)[chip] && (!q || normName(`${namesOf(s)} ${s.scs.join(" ")}`).includes(q)));
-      box.replaceChildren(...(shown.length ? [h("div", { class: "rep-cols", "aria-hidden": "true" }, ["Date", "Student", "Cycle", "Attendance", "Photo", "Pay", ""].map((x) => h("span", {}, x))), ...shown.map(row)]
+      box.replaceChildren(...(shown.length ? [h("div", { class: "rep-cols", "aria-hidden": "true" }, ["Date", "Student", "Cycle", "Attendance", "Photo", ""].map((x) => h("span", {}, x))), ...shown.map(row)]
         : [h("p", { class: "note table-empty" }, inWeek.length ? "No classes match this filter." : "No classes this week.")]));
       if (openId) box.querySelector(`[data-id="${CSS.escape(openId)}"]`)?.scrollIntoView({ block: "nearest" });
     }
     repaint = paint;
     el.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, h("div", { class: "week-nav" }, h("button", { id: "prevWeek", type: "button", "aria-label": "Previous week", onclick: () => go(addDays(week, -7)) }, "‹"), label,
         h("button", { id: "nextWeek", type: "button", "aria-label": "Next week", onclick: () => go(addDays(week, 7)) }, "›")), nowBtn, search)),
-      h("div", { class: "toolbar-row" }, chips, summary), older, box,
-      h("p", { class: "note" }, `A class is paid only when its report is complete: attendance, a class photo (Present or Absent) and the three report boxes. Each student's next report opens after the previous one is done. Rules apply to classes from ${dmy(from)}.`));
+      h("div", { class: "toolbar-row" }, chips), older, box,
+      h("p", { class: "note" }, `A report is complete when it has attendance, a class photo (Present or Absent) and the three report boxes. Each student's next report opens after the previous one is done. Rules apply to classes from ${dmy(from)}.`));
     paint();
   }
   return { render, focus, linked };

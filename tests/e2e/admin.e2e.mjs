@@ -387,9 +387,15 @@ await tp.click("#hwSaveSet"); await tp.waitForSelector("#hwAssignSave"); await t
 await tp.waitForFunction((id) => /Unit 1 check/.test(document.querySelector(`[data-hw-line="${id}"]`)?.textContent || ""), S2);
 const hwS2 = (await fdb.doc(`sessions/${S2}`).get()).data().hw, hwSet = (await fdb.doc(`hw_sets/${hwS2.id}`).get()).data(), hwPub = (await fdb.doc(`hw_public/${hwS2.id}`).get()).data();
 ok(hwS2.title === "Unit 1 check" && hwS2.n === 3 && hwS2.due > TUE && hwSet.items[0].answer === 1 && hwSet.teacherId === "T2" && hwPub.items.length === 3 && !JSON.stringify(hwPub).includes("am|"), "giao vien soan va giao homework; ban cho hoc vien khong co dap an: " + JSON.stringify(hwS2));
-ok((await tp.textContent("[data-chip=done] .count")) === "1" && (await tp.textContent("#paySummary")).includes("200"), "chip Done = 1 va luong tuan: " + await tp.textContent("#paySummary"));
+ok((await tp.textContent("[data-chip=done] .count")) === "1", "chip Done = 1");
+ok(!/₫|paid|pay\b/i.test(await tp.textContent("#view-report")), "trang Class reports khong hien tien cong");
 await tp.click("[data-tab=dashboard]"); await tp.waitForSelector("#tStats"); await shot(tp, "teacher-dashboard");
-ok((await tp.locator("#tStats .kpi-card").count()) === 4 && (await tp.locator("#lateReports").count()) === 1 && (await tp.locator("#dueEvals").count()) === 1, "giao vien thay trang Today: so lieu, bao cao con thieu, bai test den han");
+ok((await tp.locator("#tStats .kpi-card").count()) === 4 && (await tp.locator("#lateReports").count()) === 1 && (await tp.locator("#dueEvals").count()) === 1, "giao vien thay trang Today: so lieu, bao cao con thieu, bai test den han"); ok(!/₫|paid|pay\b/i.test(await tp.textContent("#view-dashboard")), "trang Today khong hien tien cong");
+// homework can also be given from the Homework page: pick the set, then the class
+await tp.click("[data-tab=homework]"); await tp.click("[data-hw-tab=sets]"); await tp.click(`[data-give-set="${hwS2.id}"]`); await tp.waitForSelector("#hwDialog[open] #hwClass");
+{ const S = await tp.locator("#hwClass option").evaluateAll((o, s2) => o.map((x) => x.value).find((v) => v !== s2), S2);
+  ok(!!S && (await tp.locator("#hwDialog #hwDeleteSet").count()) === 0, "cua so giao bai co danh sach lop"); await tp.selectOption("#hwClass", S); await tp.click("#hwGiveSave"); await tp.waitForSelector("#hwDialog[open]", { state: "hidden" });
+  ok((await fdb.doc(`sessions/${S}`).get()).data().hw?.id === hwS2.id, "giao bai tu trang Homework ghi vao dung lop"); await fdb.doc(`sessions/${S}`).update({ hw: null }); }
 await tp.click("[data-tab=students]"); await tp.waitForSelector("#studentCards");
 ok((await tp.textContent("#studentCards")).includes("Pham Thanh Thuy B") && (await tp.locator("#studentCards .stu-card").count()) >= 1, "trang My students co the hoc vien");
 await tp.click("[data-tab=payroll]"); await tp.waitForSelector("#payHint"); await shot(tp, "teacher-payroll");
@@ -424,7 +430,10 @@ for (const [k, v] of [[IE[0], "5.5"], [IE[1], "5"], [IE[2], "5"], [IE[3], "4.5"]
 ok((await tp.textContent("#dossierInline .evresult")).includes("5") && (await tp.textContent("#dossierInline .evresult")).includes("B1") && (await tp.inputValue("#dossierInline [data-f=band]")) === "5", "Band Score tu tinh 5.0 va level B1: " + await tp.textContent("#dossierInline .evresult"));
 await tp.fill(sc_(IE[3]), "10"); await tp.click("#dossierInline [data-evsave=Draft]"); ok((await tp.textContent("#dossierInline [data-eval-form='1'] .msg")).includes("score from 0 to 9"), "diem qua 9 bi tu choi");
 await tp.fill(sc_(IE[3]), "4.5"); await tp.fill("#dossierInline textarea[data-comment='General Review']", "<b>Tot</b> lam"); await tp.fill(`#dossierInline textarea[data-comment="${IE[0]}"]`, "Noi tu nhien");
+await tp.click("#dossierInline [data-dtab=general]"); await tp.click("#dossierInline [data-dtab=rc1]"); await tp.waitForSelector("#dossierInline [data-eval-form='1']");
+ok((await tp.inputValue(sc_(IE[0]))) === "5.5" && (await tp.inputValue("#dossierInline [data-f=band]")) === "5" && (await tp.inputValue("#dossierInline textarea[data-comment='General Review']")) === "<b>Tot</b> lam", "diem test dang go do con nguyen khi doi tab");
 await tp.click("#dossierInline [data-evsave=Draft]"); await tp.waitForSelector("#dossierInline [data-evstatus=Draft]");
+ok((await tp.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("lms-eval-")).length)) === 0, "luu xong thi bo ban go do");
 { const e = (await fdb.doc("evaluations/ES112_1").get()).data(); ok(e && e.status === "Draft" && e.total === 5 && e.level === "B1" && e.teacherId === "T2" && e.kind === "Exam 1" && e.scores["Fluency and Coherence"] === 5.5 && e.scores["Band Score"] === 5 && e.comments["General Review"] === "<b>Tot</b> lam", "giao vien luu nhap danh gia: " + JSON.stringify(e)); }
 await tp.click("#dossierInline [data-evsave=Submitted]"); await tp.waitForSelector("#dossierInline [data-evstatus=Submitted]");
 ok((await fdb.doc("evaluations/ES112_1").get()).data().status === "Submitted", "giao vien gui duyet danh gia");
@@ -614,6 +623,16 @@ await page.click(`[data-book-makeup="${MK}"]`); await page.fill("#mkDate", D2); 
 { const m = (await fdb.doc(`sessions/ES112_${D2}_0900_mk`).get()).data(); ok(m?.makeupOf === MK && m.teacherId === "T2" && m.minutes === 50, "dat hoc bu ngay tu buoi huy: " + JSON.stringify(m)); }
 await page.waitForSelector(`tr[data-session="${MK}"]`); await page.click(`[data-book-makeup="${MK}"]`); await page.fill("#mkDate", D1); await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /already booked/.test(document.querySelector("dialog .msg")?.textContent || "")); ok(true, "khong dat hoc bu hai lan cho mot buoi huy"); await page.click("dialog button.s");
 await page.click("[data-range=month]"); await page.waitForSelector("[data-range=month].on"); ok((await page.inputValue("#seFrom")).endsWith("-01"), "nut This month dat dung khoang ngay");
+// move one class to another day and a substitute teacher: a busy teacher is a warning, the substitute can then read the student
+const MV = `ES112_${D1}_mv`; await fdb.doc("teachers/T9").set({ name: "Cover Teacher", status: "Active" });
+await fdb.doc(`sessions/${MV}`).set({ teacherId: "T2", scs: ["ES112"], agencyIds: ["KEEP"], date: D1, time: "05:00", minutes: 25, attendance: {}, source: "schedule" });
+await fdb.doc("sessions/busy9").set({ teacherId: "T9", scs: ["OTHER"], agencyIds: [], date: D2, time: "05:30", minutes: 25, attendance: {}, source: "test" });
+await page.click("nav button[data-nav=homework]"); await page.click("nav button[data-nav=sessions]"); await page.waitForSelector("#seFrom"); await page.fill("#seFrom", D1); await page.fill("#seTo", D2); await page.click("#seLoad"); await page.click("[data-chip='']"); await page.waitForSelector(`[data-move="${MV}"]`); await page.click(`[data-move="${MV}"]`);
+await page.fill("#mvDate", D2); await page.fill("#mvTime", "05:30"); await page.selectOption("#mvTeacher", "T9"); await page.click("dialog button[type=submit]"); await page.waitForFunction(() => /already has a class at 05:30/.test(document.querySelector("dialog .msg")?.textContent || "")); ok(true, "doi lop: bao giao vien ban gio do");
+await page.fill("#mvTime", "06:00"); await page.click("dialog button[type=submit]"); await page.waitForSelector("dialog[open]", { state: "hidden" });
+{ const m = (await fdb.doc(`sessions/${MV}`).get()).data(), st = (await fdb.doc("students/ES112").get()).data(); ok(m.date === D2 && m.time === "06:00" && m.teacherId === "T9" && m.source === "moved" && m.movedFrom.date === D1 && st.teacherIds.includes("T9") && st.teacherIds.includes("T2"), "doi lop sang ngay khac va giao vien day thay: " + JSON.stringify(m)); }
+await page.waitForFunction((id) => /Moved from/.test(document.querySelector(`tr[data-session="${id}"]`)?.textContent || ""), MV); ok(true, "dong buoi hoc ghi ro doi tu dau");
+for (const x of [`sessions/${MV}`, "sessions/busy9", "teachers/T9"]) await fdb.doc(x).delete(); await fdb.doc("students/ES112").update({ teacherIds: ["T2"] });
 await fdb.doc(`sessions/${MK}`).delete(); await fdb.doc(`sessions/ES112_${D2}_0900_mk`).delete();
 await page.click("nav button[data-nav=homework]"); await page.waitForFunction(() => /Unit 1 check/.test(document.querySelector("#view-homework")?.textContent || "")); ok((await page.textContent("#view-homework")).includes("Miles"), "admin thay bo cau hoi homework cua giao vien, kem ten");
 await page.click("nav button[data-nav=schedule]"); await page.waitForSelector("#rcBtn"); await page.click("#rcBtn"); await page.waitForSelector("#rcApply");
@@ -633,5 +652,13 @@ if (process.env.TOUR) {   // chup toan trang moi muc menu cua 4 vai tro (de so v
     for (const k of keys) { if (w < 600) { await pg.evaluate((k) => document.querySelector(`[data-nav="${k}"]`).click(), k); } else await pg.click(`nav [data-nav="${k}"]`); await pg.waitForTimeout(1200); await pg.screenshot({ path: `${process.env.TOUR}/${tag}-${k}${w < 600 ? "-m" : ""}.png`, fullPage: w < 600 }); }
   }
 }
+// Old rules in Firebase (the homework part not published): the teacher page says what to do, Settings names what is blocked, the backup still works
+{ const rules = fs.readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8"), old = rules.replace(/match \/hw_(sets|public|subs)\/\{id\} \{/g, "match /old_$1/{id} {");
+  const publish = (content) => fetch("http://127.0.0.1:8080/emulator/v1/projects/esvn-lms:securityRules", { method: "PUT", body: JSON.stringify({ rules: { files: [{ name: "firestore.rules", content }] } }) }).then((r) => r.ok);
+  await page.click("nav button[data-nav=system]"); await page.waitForSelector("#accessCheck"); await page.click("#accessCheck"); await page.waitForFunction(() => /Access is fine/.test(document.querySelector("#accessResult")?.textContent || "")); ok(true, "luat moi: moi nhom du lieu deu doc duoc");
+  ok(await publish(old), "nap luat cu vao emulator"); await page.click("#accessCheck"); await page.waitForSelector("#accessResult ol"); ok((await page.textContent("#accessResult")).includes("hw_sets, hw_public, hw_subs"), "luat cu: chi dung phan bi chan: " + await page.textContent("#accessResult")); await shot(page, "admin-access");
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#backupBtn")]); ok(!!dl, "luat cu: van sao luu duoc phan con lai");
+  const c = await browser.newContext(); await routeFirebase(c); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", "t2"); await p.fill("#password", "gv-mat-khau-1"); await p.click("#loginForm button"); await p.waitForSelector("[data-tab=homework]"); await p.click("[data-tab=homework]"); await p.waitForSelector("#view-homework .msg.err");
+  ok((await p.textContent("#view-homework")).includes("Database access"), "luat cu: trang Homework cua giao vien bao cach xu ly"); await c.close(); await publish(rules); }
 console.log("pass", pass);
 await browser.close(); server.close();

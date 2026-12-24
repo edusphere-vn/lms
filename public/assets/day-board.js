@@ -22,6 +22,7 @@ function nowLine(day, place, { head, labels, near }) {
 export function dayLine(classes, { stateOf, namesOf, onOpen }) {
   const day = dayRows(classes), row = day.rows[0];
   if (!row || classes.length < 2) return null;   // one class is already the card below
+  day.to = Math.min(1440, Math.max(day.to, day.from + 480)); day.from = Math.min(day.from, day.to - 480);   // at least 8 hours, so two classes do not fill the whole line
   const span = day.to - day.from, pct = (min) => `${(min - day.from) / span * 100}%`, step = span > 480 ? 120 : 60, hours = [], labels = [];
   for (let m = Math.ceil(day.from / step) * step; m <= day.to; m += step) { const label = h("span", {}, clock(m)); labels.push([m, label]); hours.push(h("span", { class: "hour", style: `left:${pct(m)}`, "aria-hidden": "true" }, label)); }
   const block = ({ s, start, end, lane }) => { const label = STATE[stateOf(s)][0];

@@ -1559,8 +1559,9 @@ div.rep-head { cursor: pointer; }
 .absent-note { color: var(--amber); }
 .toast-undo { margin-left: 6px; padding: 4px 10px; min-height: 28px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 6px; background: none; color: #FFF; font: inherit; font-weight: 600; cursor: pointer; }
 .toast-undo:hover { background: rgba(255, 255, 255, .14); }
-#nextClass { margin-bottom: 14px; } #nextClass .grow { flex: 1 1 260px; }
-.last-class { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--accent-border); max-width: 70ch; }
+#nextClass { margin-bottom: 14px; align-items: flex-start; } #nextClass .grow { flex: 1 1 260px; }
+.last-class { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--accent-border); max-width: 90ch; } .last-class > b { font-weight: 600; } .last-class .linkbtn { margin-top: 4px; }
+.last-class.open .clamp { display: block; white-space: pre-line; overflow-wrap: anywhere; } .last-class.open .clamp + .clamp { margin-top: 8px; }
 .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 /* Classes > Photos: the class photos of the list on one screen */
 .photo-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 14px; }
@@ -1627,7 +1628,7 @@ dialog.class-panel[open] { display: flex; flex-direction: column; } .class-panel
 /* the class that is on now */
 .next-class { border-radius: 16px 16px 16px 4px; } .next-class h2 { font-size: 19px; } .next-when b { font-size: 32px; }
 .next-class.is-now { background: var(--accent-hover); border-color: var(--accent-hover); color: #FFF; }
-.next-class.is-now :is(.note, .name-link, .next-when span) { color: #DCE6FF; } .next-class.is-now h2 .name-link { color: #FFF; border-color: #8FB0F5; }
+.next-class.is-now :is(.note, .name-link, .linkbtn, .next-when span) { color: #DCE6FF; } .next-class.is-now h2 .name-link { color: #FFF; border-color: #8FB0F5; }
 .next-class.is-now .next-when, .next-class.is-now .last-class { border-color: #5C85EA; }
 .next-class.is-now .next-when span:first-child { display: flex; align-items: center; gap: 7px; color: #FFF; } .next-class.is-now .next-when span:first-child::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #FF7A5E; }
 .next-class.is-now .btn-primary { background: #FFF; border-color: #FFF; color: var(--navy); } .next-class.is-now .btn-primary:hover { background: #E4ECFD; }

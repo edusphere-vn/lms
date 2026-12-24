@@ -27,7 +27,7 @@ for (const [id, n] of [["S1", "One"], ["S2", "Two"], ["S3", "Three"]]) { await f
   await fdb.doc(`enrollments/${id}_a`).set({ sc: id, agencyId: "AG", teacherId: "T1", courseId: "ESL_SP", sessions: 60, startDate: day(-30), endDate: day(90), status: "OnGoing" }); }
 const put = (id, n, time, sc, st, x = {}) => fdb.doc(`sessions/${id}`).set({ date: day(n), time, minutes: 25, teacherId: "T1", scs: [sc], agencyIds: ["AG"], attendance: st ? { [sc]: st } : {}, source: "test", ...x });
 // today, whatever the hour of the test: 00:00 is over (or on), 23:59 is later (or on)
-await put("t1", 0, "00:00", "S1", "Present", { ...full, rc: { S1: { no: 1, seq: 3 } } }); await put("t2", 0, "00:00", "S2", "Present", { ...full, feedback: "", teacherId: "T2" }); await put("t3", 0, "10:00", "S3", "Cancelled"); await put("t4", 0, "23:59", "S1", "");
+await put("t1", 0, "00:00", "S1", "Present", { ...full, lesson: "Unit 2. " + "Correct expressions, grammar and new words. ".repeat(40), rc: { S1: { no: 1, seq: 3 } } }); await put("t2", 0, "00:00", "S2", "Present", { ...full, feedback: "", teacherId: "T2" }); await put("t3", 0, "10:00", "S3", "Cancelled"); await put("t4", 0, "23:59", "S1", "");
 await put("p1", -3, "09:00", "S1", "Absent", { ...full, rc: { S1: { no: 1, seq: 2 } } });
 for (const s of ["S2", "S3"]) await put("ten" + s, -2, "11:00", s, "Present", { ...full, rc: { [s]: { no: 1, seq: 10 } } });
 const scores = (n) => ({ Speaking: n, Listening: n, Pronunciation: n, Vocabulary: n, Grammar: n });
@@ -67,6 +67,7 @@ await A.click("[data-view=list]"); ok(await A.isVisible("tr[data-session=t1]"), 
 
 // 3. Teacher: next class with the last report. Student: progress first, only tests with scores
 const T = await login("tea"); await T.waitForSelector("#nextClass[data-id=t4]"); { const x = await text(T, "#nextClass"); ok(x.includes("Student One") && x.includes("Last class") && x.includes("Unit 2") && x.includes("Join class"), "next class card: " + x); } await shot(T, "teacher-today");
+{ const tall = () => T.evaluate(() => document.querySelector("#nextClass").offsetHeight), short = await tall(); await T.click("#lastClassMore"); const open = await tall(); await T.click("#lastClassMore"); ok(short < 280 && open > short + 100 && (await tall()) === short, `a long report from last time stays short until it is opened: ${short}, ${open}`); }
 ok((await T.locator("#dayLine [data-line]").count()) === 3 && (await T.locator("#dayLine [data-line=t3].is-off").count()) === 1 && await T.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the day on one line: every class of today, scrolling inside its card"); await T.click("#dayLine [data-line=t1]"); ok(await T.evaluate(() => !!document.activeElement.closest(".day-row[data-id=t1]")), "a class on the line leads to its row");
 ok((await text(T, "[data-id=t4] .day-cycle")).includes("1 absent"), "the cycle says how many absences");
 const S = await login("stu", { width: 390, height: 844 }); await S.evaluate(() => document.querySelector("[data-nav=reports]").click()); await S.waitForSelector("#progressCard"); ok((await text(S, "#progressCard")).includes("Up 10 points since the entrance test") && (await text(S, "#progressCard")).includes("10 to 12"), "progress on top: " + await text(S, "#progressCard"));

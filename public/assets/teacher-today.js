@@ -1,7 +1,8 @@
-// Teacher "Today": the next class with what was done last time, the classes of the day (join, then write the report), then reports that wait, then tests that are due.
+// Teacher "Today": the day on one line, the next class with what was done last time, the classes of the day (join, then write the report), then reports that wait, then tests that are due.
 import { classPhase, addMinutes, minutesTo } from "./time-core.js";
 import { MISSING_LABEL } from "./report-rules.js";
 import { holidayStrip } from "./holidays.js";
+import { dayLine } from "./day-board.js";
 import { h, dm, dmy, dayName, byTime, pill, kpi, plural, safeUrl, cycleStrip, absentNote } from "./dom.js";
 
 const PHASE = { now: ["On now", "blue"], next: ["Later today", "slate"], past: ["Report to do", "amber"] };
@@ -30,16 +31,18 @@ export function todayPage(t, el) {
           : h("p", { class: "note" }, "No report from an earlier class yet.")),
       meet ? h("div", { class: "page-actions" }, h("a", { class: "btn btn-primary btn-lg", href: meet, target: "_blank", rel: "noopener noreferrer" }, "Join class")) : h("span", { class: "note" }, "No class link yet"));
   }
+  const isCancelled = (x) => x.scs.every((s) => x.attendance?.[s] === "Cancelled");
   const classRow = (x) => {
     const phase = classPhase(x), sc = x.scs[0], ok = t.doneOf(x), meet = safeUrl(students[sc]?.meetLink), kind = x.kind === "demo" ? "Trial" : x.makeupOf ? "Make-up" : "";
-    const cancelled = ok && x.scs.every((s) => x.attendance?.[s] === "Cancelled");
     return h("div", { class: `day-row is-${phase}`, "data-id": x.id },
       h("div", { class: "day-time" }, h("b", { class: "mono" }, x.time || "—"), x.time ? h("span", { class: "note mono" }, `PH ${addMinutes(x.time, t.phOffset * 60)}`) : null),
       h("div", { class: "day-who" }, h("div", {}, names(x), kind ? [" ", pill(kind, "amber")] : null), h("div", { class: "note" }, [x.scs.map((s) => t.courseOf[s]?.courseId).filter(Boolean).join(", "), `${x.minutes || 25} min`].filter(Boolean).join(", "))),
       h("div", { class: "day-cycle" }, cycle(sc, rc.now(sc))),
-      h("div", { class: "day-state" }, cancelled ? pill("Cancelled", "rose") : ok ? pill("Report done", "emerald") : pill(...PHASE[phase])),
+      h("div", { class: "day-state" }, ok && isCancelled(x) ? pill("Cancelled", "rose") : ok ? pill("Report done", "emerald") : pill(...PHASE[phase])),
       h("div", { class: "day-act" }, meet && phase !== "past" ? h("a", { class: "btn btn-xs btn-primary", href: meet, target: "_blank", rel: "noopener noreferrer" }, "Join class") : null, phase === "next" ? null : reportBtn(x, phase === "past" && !ok)));
   };
+  const stateOf = (x) => { const phase = classPhase(x); return isCancelled(x) ? "off" : t.doneOf(x) ? "done" : phase === "past" ? "todo" : phase; };
+  const line = dayLine(todays, { stateOf, namesOf: t.namesOf, onOpen: (x) => { const row = el.querySelector(`.day-row[data-id="${x.id}"]`); row?.scrollIntoView({ block: "center" }); row?.querySelector("button, a")?.focus(); } });
   const lateRow = (x) => {
     const lk = t.lockFor(x);
     return h("div", { class: "action-item", "data-late": x.id }, h("div", {}, h("b", {}, t.namesOf(x)), h("span", { class: "note" }, `  ${dayName(x.date)} ${dm(x.date)}${x.time ? " " + x.time : ""}`),
@@ -52,7 +55,7 @@ export function todayPage(t, el) {
   const card = (title, sub, body, attrs = {}) => h("section", { class: "card", ...attrs }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, title), sub ? h("p", { class: "card-subtitle" }, sub) : null)), body);
 
   el.replaceChildren(
-    holidayStrip(t.holidays, today) || "", nextCard() || "",
+    holidayStrip(t.holidays, today) || "", line || "", nextCard() || "",
     h("div", { class: "kpi-strip", id: "tStats" },
       kpi("Classes today", todays.length, todays.length ? `${done} of ${todays.length} reports done` : "Free day", { onclick: () => t.shell.show("schedule") }),
       kpi("Reports to write", waiting.length, waiting.length ? older.length ? `${older.length} from earlier days` : "All from today" : "All reports are done", { tone: waiting.length ? "warn" : "", onclick: () => (waiting.length ? t.openReport(waiting[0].id) : t.shell.show("report")) }),

@@ -32,7 +32,7 @@ export async function startStudent({ db, user, profile, root }) {
   let homework = studentTodo(sessions, await soft(loadStudentSubs(db, sc), []), sc);   // homework this student still has to do
   // links the admin or the teacher set for this student's class (the same ones every new class shows)
   const classMats = itemsFor(me, "");
-  const classMatCard = () => h("div", { class: "card", id: "classMaterials" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, "Class materials"), h("p", { class: "card-subtitle" }, "Books and links your teacher uses in class")), pill(plural(classMats.length, "link"), "slate")),
+  const classMatCard = () => h("div", { class: "card", id: "classMaterials" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "Class materials"), h("p", { class: "card-subtitle" }, "Books and links your teacher uses in class")), pill(plural(classMats.length, "link"), "slate")),
     h("div", { class: "card-body" }, materialLinks(classMats, { empty: "Your teacher has not added materials yet." })));
 
   const cycleText = `RC${rep.rcNo}, ${rep.inRc}/10`;
@@ -53,14 +53,14 @@ export async function startStudent({ db, user, profile, root }) {
       h("div", { class: "grow" }, h("h2", {}, lessonOf(next)), h("p", { class: "note" }, [`${dayName(next.date)} ${dmy(next.date)}, ${timeOf(next)} Vietnam time`, teachers[next.teacherId] && `Teacher ${teachers[next.teacherId]}`].filter(Boolean).join(". ")), typeOf(next)),
       meet ? h("div", { class: "page-actions" }, h("button", { class: "btn btn-secondary", type: "button", id: "copyLink", onclick: () => copy(meet) }, "Copy link"), h("a", { class: "btn btn-primary btn-lg", id: "joinNow", href: meet, target: "_blank", rel: "noopener noreferrer" }, "Join class")) : h("span", { class: "note" }, "The centre has not added your class link yet"));
   }
-  const homeworkCard = () => h("section", { class: "card", id: "homeworkTodo" }, h("div", { class: "card-header" }, h("h3", { class: "card-title" }, "Homework to do"), pill(`${homework.length} open`, "amber")),
+  const homeworkCard = () => h("section", { class: "card", id: "homeworkTodo" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, "Homework to do"), pill(`${homework.length} open`, "amber")),
     h("div", { class: "card-body action-list" }, homework.map((x) => h("div", { class: "action-item" }, h("div", {}, h("b", {}, x.hw.title), h("div", { class: "note" + (x.hw.due && x.hw.due < today ? " bad" : "") }, x.hw.due ? `${x.hw.due < today ? "Was due" : "Due"} ${dayName(x.hw.due)} ${dmy(x.hw.due)}` : "No due date")), h("button", { class: "btn btn-primary btn-xs", type: "button", "data-do-hw": x.id, onclick: () => shell.show("homework") }, "Do homework")))));
   function schedulePage(el) {
     const upcoming = sessions.filter((x) => classPhase(x) !== "past" && !["Present", "Absent", "Cancelled"].includes(x.attendance?.[sc])).sort(byTime), rows = upcoming.slice(0, 14);
     // giờ học hằng tuần suy ra từ các buổi sắp tới (học viên không đọc được lưới lịch của giáo viên)
     const weekly = [...new Set(upcoming.filter((x) => !x.makeupOf && x.kind !== "demo" && x.time).slice(0, 20).map((x) => `${dayName(x.date)} ${x.time}`))].slice(0, 6);
     el.replaceChildren(...[nextCard(upcoming[0]), homework.length ? homeworkCard() : null, classMats.length ? classMatCard() : null,
-      h("section", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, "Upcoming classes"), h("p", { class: "card-subtitle" }, weekly.length ? `Your weekly times: ${weekly.join(", ")}` : "Updates when the centre schedules classes")), pill(plural(upcoming.length, "class", "classes"), "slate")),
+      h("section", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "Upcoming classes"), h("p", { class: "card-subtitle" }, weekly.length ? `Your weekly times: ${weekly.join(", ")}` : "Updates when the centre schedules classes")), pill(plural(upcoming.length, "class", "classes"), "slate")),
         rows.length ? h("div", { class: "table-wrap", id: "upcoming" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Date and time", "Lesson", "Teacher", "Type"].map((x) => h("th", {}, x)))),
           h("tbody", {}, rows.map((x) => h("tr", {}, h("td", {}, h("div", { class: "cell-main" }, `${dayName(x.date)} ${dmy(x.date)}`), h("div", { class: "cell-sub mono" }, timeOf(x))), h("td", {}, lessonOf(x)), h("td", {}, teachers[x.teacherId] || teacherList || "—"), h("td", {}, typeOf(x))))))) : h("div", { class: "card-body note" }, "No upcoming classes."))].filter(Boolean));
   }
@@ -73,7 +73,7 @@ export async function startStudent({ db, user, profile, root }) {
     const payment = (i) => h("div", { class: "receipt-item", "data-receipt": i.receiptNo || "" }, h("div", {}, h("b", { class: "mono" }, dmy(i.date)), h("div", { class: "note" }, [i.receiptNo && `Receipt ${i.receiptNo}`, i.method, i.note].filter(Boolean).join(", "))), h("b", { class: "mono good" }, "+" + vnd(i.amount)));
     const packageCard = (r) => { const st = statusOf(r), pct = Number(r.totalFee) ? Math.min(100, Math.round(paidOf(r) / Number(r.totalFee) * 100)) : 0;
       return h("section", { class: "card", "data-tuition": r.id },
-        h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, r.packageLabel || r.courseId || "Package"), h("p", { class: "card-subtitle" }, r.dueDate ? `Due ${dmy(r.dueDate)}` : "No due date")), h("div", { class: "pillrow" }, pill(STATUS_TEXT[st], STATUS_PILL[st]), isOverdue(r, today) ? pill("Overdue", "amber") : null)),
+        h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, r.packageLabel || r.courseId || "Package"), h("p", { class: "card-subtitle" }, r.dueDate ? `Due ${dmy(r.dueDate)}` : "No due date")), h("div", { class: "pillrow" }, pill(STATUS_TEXT[st], STATUS_PILL[st]), isOverdue(r, today) ? pill("Overdue", "amber") : null)),
         h("div", { class: "card-body" }, h("div", { class: "spread" }, h("span", {}, h("b", { class: "mono" }, vnd(paidOf(r))), ` paid of ${vnd(r.totalFee)}`), debtOf(r) ? h("span", { class: "bad" }, `${vnd(debtOf(r))} left`) : h("span", { class: "good" }, "Paid in full")), h("div", { class: "fee-bar" }, h("div", { style: `width:${pct}%` })),
           h("h4", {}, "Payments"), (r.installments || []).length ? h("div", { class: "action-list" }, r.installments.map(payment)) : h("p", { class: "note" }, "No payments recorded yet."))); };
     el.replaceChildren(
@@ -85,12 +85,12 @@ export async function startStudent({ db, user, profile, root }) {
     root, brandSub: "Student", identity: { name, sub: sc }, hero, initial: "schedule",
     topRight: () => [todayChip(), meet ? h("a", { class: "btn btn-primary btn-xs", href: meet, target: "_blank", rel: "noopener noreferrer", "data-goto": "schedule" }, "Join class") : null],
     groups: [{ label: "", items: [
-      { key: "schedule", label: "My classes", icon: "calendar", refresh: true, render: schedulePage },
-      { key: "reports", label: "My report", icon: "file", render: (el) => renderReportPanel(el, ctx, sc) },
-      { key: "homework", label: "Homework", icon: "pen", badgeKind: "amber", refresh: true, render: async (el) => {
+      { key: "schedule", label: "My classes", icon: "calendar", tab: "Classes", refresh: true, render: schedulePage },
+      { key: "reports", label: "My report", icon: "file", tab: "Report", render: (el) => renderReportPanel(el, ctx, sc) },
+      { key: "homework", label: "Homework", icon: "pen", tab: "Homework", badgeKind: "amber", refresh: true, render: async (el) => {
         const sync = (hw) => { homework = hw.todo(); shell.setBadge("homework", homework.length); };
         const hw = await renderStudentHomework(el, { db, user, sc, sessions, teachers, onChange: () => sync(hw) }); sync(hw); } },
-      { key: "tuition", label: "Fees", title: "Fees & payments", icon: "card", refresh: true, render: tuitionPage },
+      { key: "tuition", label: "Fees", title: "Fees & payments", icon: "card", tab: "Fees", refresh: true, render: tuitionPage },
       { key: "materials", label: "Materials", title: "Learning materials", icon: "book", render: (el) => { const lib = h("div", {}); renderMaterials(lib, materials); el.replaceChildren(classMatCard(), lib); } },
       { key: "notices", label: "News", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "student", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });

@@ -53,7 +53,7 @@ export function formDialog(dlg, { title, intro, fields, submitText, onSubmit, er
     try { const problem = await onSubmit(); if (problem) msg.textContent = problem; else dlg.close(); } catch (err) { msg.textContent = errorText(err); }
     submit.disabled = false;
   });
-  dlg.replaceChildren(form); dlg.showModal();
+  dlg.setAttribute("aria-label", title); dlg.replaceChildren(form); dlg.showModal();
 }
 export function toast(msg) {
   let box = document.getElementById("toastContainer");

@@ -5,6 +5,7 @@ import { sessionStatus, attendancePill } from "./sessions-filter.js";
 import { rcOf } from "./dossier.js";
 import { classPhase, addMinutes } from "./time-core.js";
 import { h, dm, iso, dateOf, addDays, dayName, thisMonday, weekLabel } from "./dom.js";
+import { icon } from "./icons.js";
 
 const LEGEND = [["done", "Report done"], ["missing", "Report or photo missing"], ["next", "Coming up"], ["makeup", "Make-up or trial (not counted)"]];
 
@@ -28,8 +29,12 @@ export function schedulePage(t) {
       return h("button", { type: "button", class: "slot-card st-" + state(x), "data-slot": x.id, title: t.namesOf(x), onclick: () => t.openReport(x.id) },
         h("div", { class: "sc-name" }, h("i", { class: "dot" }), t.namesOf(x)),
         h("div", { class: "sc-sub" }, `${x.kind === "demo" ? "Trial" : x.makeupOf ? "Make-up" : r ? `RC${r.no} ${r.seq}/10` : attendancePill(sessionStatus(x))[0]} · ${x.minutes || 25} min`)); };
+    // a phone is too narrow for seven columns: it gets the same classes as a list, day by day (theme.css shows one or the other)
+    const agenda = () => h("div", { class: "card agenda", id: "weekAgenda" }, days.map((d) => [d, inWeek.filter((x) => x.date === d).sort((a, b) => (a.time || "").localeCompare(b.time || ""))]).filter(([, list]) => list.length).map(([d, list]) =>
+      h("section", { class: d === t.today ? "today" : "" }, h("h2", {}, `${dayName(d)} ${dm(d)}${d === t.today ? " · Today" : ""}`), list.map((x) =>
+        h("div", { class: "agenda-row" }, h("div", { class: "agenda-time mono" }, h("b", {}, x.time || "—"), x.time ? h("span", { class: "note ph-time" }, `PH ${addMinutes(x.time, t.phOffset * 60)}`) : null), card(x))))));
     if (!inWeek.length) return [h("div", { class: "card note" }, "No classes this week yet. See the ", h("button", { type: "button", class: "linkbtn", onclick: () => setMode("fixed") }, "fixed grid"), " the admin keeps.")];
-    return [h("div", { class: "card" }, h("div", { class: "week-grid-wrap" }, h("table", { class: "week-grid", id: "weekGrid" },
+    return [agenda(), h("div", { class: "card week-card" }, h("div", { class: "week-grid-wrap" }, h("table", { class: "week-grid", id: "weekGrid" },
       h("thead", {}, h("tr", {}, h("th", { class: "time" }, "Vietnam", h("span", { class: "note ph-time" }, "Phil.")), days.map((d) => h("th", { class: d === t.today ? "today" : "" }, `${dayName(d)} `, h("span", { class: "mono" }, dm(d)))))),
       h("tbody", {}, times.map((time) => h("tr", {}, h("td", { class: "time" }, time, time === "—" ? null : h("span", { class: "note ph-time" }, addMinutes(time, t.phOffset * 60))),
         days.map((d) => h("td", { class: "slot" + (d === t.today ? " today" : "") }, inWeek.filter((x) => x.date === d && (x.time || "—") === time).map(card))))))))),
@@ -40,7 +45,7 @@ export function schedulePage(t) {
     const days = Array.from({ length: 7 }, (_, i) => addDays(week, i)), current = iso(thisMonday());
     const seg = (m, text, id) => h("button", { type: "button", id, class: "seg-btn" + (mode === m ? " on" : ""), "aria-pressed": String(mode === m), onclick: () => setMode(m) }, text);
     el.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" },
-      mode === "week" ? [h("div", { class: "week-nav" }, h("button", { type: "button", "aria-label": "Previous week", onclick: () => go(addDays(week, -7)) }, "‹"), h("strong", { class: "mono", id: "schedLabel" }, weekLabel(dateOf(week))), h("button", { type: "button", "aria-label": "Next week", onclick: () => go(addDays(week, 7)) }, "›")),
+      mode === "week" ? [h("div", { class: "week-nav" }, h("button", { type: "button", "aria-label": "Previous week", onclick: () => go(addDays(week, -7)) }, icon("left")), h("strong", { class: "mono", id: "schedLabel" }, weekLabel(dateOf(week))), h("button", { type: "button", "aria-label": "Next week", onclick: () => go(addDays(week, 7)) }, icon("right"))),
         h("button", { type: "button", class: "btn btn-secondary btn-xs", disabled: week === current, onclick: () => go(current) }, "This week")] : null,
       h("div", { class: "seg", role: "group", "aria-label": "View" }, seg("week", "Week", "viewWeek"), seg("fixed", "30-min grid", "viewFixed"))),
       mode === "week" ? h("div", { class: "legend-row" }, LEGEND.map(([k, l]) => h("span", { class: "st-" + k }, h("i", { class: "dot" }), l))) : null),

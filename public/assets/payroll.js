@@ -13,7 +13,7 @@ const back = (ym, months) => { const [y, m] = ym.split("-").map(Number), d = new
 
 export async function renderPayroll(main, { db, alive = () => true }) {
   const today = todayIso(), start = Number(today.slice(8)) >= 25 ? today : back(today.slice(0, 7), 1);   // late in the month: this month; early: last month (the one to close)
-  const ym = h("input", { type: "month", id: "payMonth", class: "input-control", value: start.slice(0, 7) });
+  const ym = h("input", { type: "month", id: "payMonth", "aria-label": "Month", class: "input-control", value: start.slice(0, 7) });
   const go = h("button", { class: "btn btn-secondary", id: "payGo", type: "button" }, "Recalculate"), msg = h("div", { class: "msg", role: "status" }), out = h("div", {}), lockBadge = h("span", {}), acts = h("div", { class: "actions" }, go);
   main.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, ym, lockBadge), acts), msg, out);
   const say = (t, cls = "") => { msg.className = "msg " + cls; msg.textContent = t; };
@@ -45,7 +45,7 @@ export async function renderPayroll(main, { db, alive = () => true }) {
         tbody.replaceChildren(...rows.map((r) => h("tr", { "data-teacher": r.teacherId },
           h("td", {}, h("details", {}, h("summary", { class: "cell-main" }, r.name), h("table", { class: "mini" }, h("tbody", {}, r.lines.map((l) => h("tr", { class: l.missing?.length ? "row-warn" : "" }, h("td", {}, l.date), h("td", {}, l.time), h("td", {}, `${l.minutes}m`), h("td", {}, l.scs.map(nameOf).join(", ")), h("td", {}, lineText(l)), h("td", {}, money(l.amount), l.locked ? " (closed)" : "")))))), h("div", { class: "cell-sub" }, r.teacherId)),
           h("td", {}, `${r.present}`), h("td", {}, `${r.absent}`), h("td", {}, `${r.cancelled}`), h("td", {}, r.incomplete ? pill(`${r.incomplete}`, "rose") : r.unreported ? pill(`${r.unreported} not marked`, "amber") : "0"), h("td", { class: "mono" }, money(r.total)),
-          h("td", {}, h("input", { type: "number", min: "0", step: "any", "data-allow": r.teacherId, value: r.allowance || "", placeholder: "0", class: "input-control w-120", onchange: async (e) => {
+          h("td", {}, h("input", { type: "number", min: "0", step: "any", "data-allow": r.teacherId, "aria-label": `Bonus for ${r.name}`, value: r.allowance || "", placeholder: "0", class: "input-control w-120", onchange: async (e) => {
             const amount = Math.max(0, Number(e.target.value) || 0);
             try { await setDoc(doc(db, "allowances", `${r.teacherId}_${month}`), { teacherId: r.teacherId, ym: month, amount, updatedAt: Date.now() }); allowances[r.teacherId] = { ...(allowances[r.teacherId] || {}), teacherId: r.teacherId, amount }; rows = compute(); paint(); toast("Bonus saved"); }
             catch (err) { toast("Bonus not saved: " + (err.code || err.message)); } } })),
@@ -68,7 +68,7 @@ export async function renderPayroll(main, { db, alive = () => true }) {
       };
       acts.replaceChildren(go, csv, lock);
       out.replaceChildren(
-        h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, "Teacher pay"), h("div", { class: "card-desc" }, `${plural(rows.length, "teacher")}, ${plural(sessions.length, "class", "classes")}. Click a teacher to see each class.`)), grand),
+        h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h2", { class: "card-title" }, "Teacher pay"), h("div", { class: "card-desc" }, `${plural(rows.length, "teacher")}, ${plural(sessions.length, "class", "classes")}. Click a teacher to see each class.`)), grand),
           h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Teacher", "Present", "Absent (paid)", "Cancelled", "Waiting for report", "Class pay", "Bonus", "Total"].map((t, i) => h("th", { class: i === 7 ? "right" : "" }, t)))), tbody)), note));
       paint(); say("");
     } catch (e) { say("Could not calculate: " + (e.code || e.message), "err"); }

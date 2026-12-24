@@ -6,6 +6,7 @@ import { cleanSet, publicOf, ITEM_TYPES, typeName, needsPhoto, hwState, STATE_LA
 import { shrinkImage } from "./proof.js";
 import { readDraft, keepDraft, dropDraft } from "./local-draft.js";
 import { h, dm, dmy, dayName, addDays, byTime, pill, toast, norm, safeUrl, todayIso, plural, dialogEl } from "./dom.js";
+import { icon } from "./icons.js";
 
 // ---------- shared ----------
 const dialog = () => dialogEl("hwDialog", "class-mat-dialog hw-dialog");
@@ -36,7 +37,7 @@ export function openSetEditor({ db, set = null, teacherId = "", courses = [], on
       (it.options || []).forEach((o, j) => extra.push(h("div", { class: "hw-opt" },
         h("input", { type: "radio", name: `hwAns${i}`, checked: Number(it.answer) === j, title: "Right answer", "data-hw-right": `${i}_${j}`, onchange: () => { it.answer = j; } }),
         h("input", { class: "input-control", value: o, placeholder: `Choice ${j + 1}`, "data-hw-opt": `${i}_${j}`, oninput: (e) => { it.options[j] = e.target.value; } }),
-        it.options.length > 2 ? h("button", { type: "button", class: "btn btn-soft btn-xs", onclick: () => { it.options.splice(j, 1); if (it.answer >= it.options.length) it.answer = 0; paint(); } }, "✕") : null)));
+        it.options.length > 2 ? h("button", { type: "button", class: "btn btn-soft btn-xs", onclick: () => { it.options.splice(j, 1); if (it.answer >= it.options.length) it.answer = 0; paint(); } }, icon("close")) : null)));
       if ((it.options || []).length < 6) extra.push(h("button", { type: "button", class: "linkbtn", "data-hw-addopt": i, onclick: () => { it.options.push(""); paint(); } }, "+ Add a choice"));
       extra.push(h("span", { class: "note" }, "Tick the right answer. The LMS marks it for you."));
     }
@@ -193,9 +194,9 @@ export async function renderTeacherHomework(el, ctx) {
   function subRow(x) {
     const st = x.status === "returned" ? ["Checked", "emerald"] : ["To check", "amber"];
     const row = h("div", { class: "rep-row" + (open === x.id ? " open" : ""), "data-sub": x.id },
-      h("button", { type: "button", class: "rep-head hw-head", onclick: () => { open = open === x.id ? null : x.id; paint(); } },
+      h("button", { type: "button", class: "rep-head hw-head", "aria-expanded": String(open === x.id), onclick: () => { open = open === x.id ? null : x.id; paint(); } },
         h("span", {}, h("b", {}, nameOf(x.sc)), h("span", { class: "note" }, ` ${x.title}`)), h("span", { class: "note mono" }, `Handed in ${new Date(x.submittedAt).toLocaleDateString("en-GB")}`),
-        x.auto?.total ? h("span", { class: "mono" }, `Quiz ${x.auto.right}/${x.auto.total}`) : h("span", {}), pill(...st), h("span", { class: "chev" }, open === x.id ? "▴" : "▾")));
+        x.auto?.total ? h("span", { class: "mono" }, `Quiz ${x.auto.right}/${x.auto.total}`) : h("span", {}), pill(...st), h("span", { class: "chev" }, icon("down"))));
     if (open === x.id) row.append(checkPanel(x));
     return row;
   }
@@ -258,9 +259,9 @@ export async function renderStudentHomework(el, ctx) {
   function row(s) {
     const sub = subOf(s), st = hwState(s, sub, today), [l, k] = STATE_LABEL[st];
     const r = h("div", { class: "rep-row" + (open === s.id ? " open" : ""), "data-hw": s.id, "data-state": st },
-      h("button", { type: "button", class: "rep-head hw-head", onclick: () => { open = open === s.id ? null : s.id; paint(); } },
+      h("button", { type: "button", class: "rep-head hw-head", "aria-expanded": String(open === s.id), onclick: () => { open = open === s.id ? null : s.id; paint(); } },
         h("span", {}, h("b", {}, s.hw.title), h("span", { class: "note" }, ` · class ${dmy(s.date)}${teachers[s.teacherId] ? " · " + teachers[s.teacherId] : ""}`)),
-        h("span", { class: "note mono" }, `Due ${dmy(s.hw.due)}`), sub?.status === "returned" && sub.score ? h("span", { class: "mono" }, sub.score) : sub?.auto?.total && sub.submittedAt ? h("span", { class: "mono" }, `Quiz ${sub.auto.right}/${sub.auto.total}`) : h("span", {}), pill(l, k), h("span", { class: "chev" }, open === s.id ? "▴" : "▾")));
+        h("span", { class: "note mono" }, `Due ${dmy(s.hw.due)}`), sub?.status === "returned" && sub.score ? h("span", { class: "mono" }, sub.score) : sub?.auto?.total && sub.submittedAt ? h("span", { class: "mono" }, `Quiz ${sub.auto.right}/${sub.auto.total}`) : h("span", {}), pill(l, k), h("span", { class: "chev" }, icon("down"))));
     if (open === s.id) { const p = h("div", { class: "rep-body hw-body" }, h("p", { class: "note" }, "Loading...")); r.append(p); loadSet(s.hw.id).then((set) => p.replaceChildren(set ? (sub?.submittedAt ? result(s, set, sub) : form(s, set, sub)) : h("p", { class: "note" }, "This homework is no longer available."))); }
     return r;
   }

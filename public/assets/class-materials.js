@@ -4,12 +4,13 @@ import { doc, updateDoc } from "./firebase.js";
 import { itemsFor, mergeEdit, MAX_CLASS_MATERIALS } from "./class-materials-core.js";
 import { h, safeUrl, norm, dialogEl } from "./dom.js";
 import { typeLabel } from "./materials-view.js";
+import { icon } from "./icons.js";
 
 // a row of link chips; empty list shows `empty` (or nothing)
 export function materialLinks(list, { empty = null, attrs = {} } = {}) {
   const ok = (list || []).filter((m) => safeUrl(m.url));
   if (!ok.length) return empty ? h("span", { class: "note", ...attrs }, empty) : null;
-  return h("div", { class: "class-mat-links", ...attrs }, ok.map((m) => h("a", { class: "class-mat-link", href: m.url, target: "_blank", rel: "noopener noreferrer", title: m.url }, "📎 ", m.title || m.url)));
+  return h("div", { class: "class-mat-links", ...attrs }, ok.map((m) => h("a", { class: "class-mat-link", href: m.url, target: "_blank", rel: "noopener noreferrer", title: m.url }, icon("clip"), m.title || m.url)));
 }
 
 // The dialog. teacherId set = a teacher (sees and edits their own items and the shared ones); empty = admin (edits all).
@@ -43,7 +44,7 @@ export function openClassMaterials({ db, sc, student, library = [], teacherId = 
     if (add({ title: title.value.trim() || u, url: u })) { title.value = ""; url.value = ""; } } }, "Add link");
   function paint() {
     listBox.replaceChildren(...(items.length ? items.map((it, i) => h("div", { class: "class-mat-item", "data-mat-url": it.url },
-      h("a", { href: it.url, target: "_blank", rel: "noopener noreferrer", class: "ellipsis" }, "📎 ", it.title || it.url),
+      h("a", { href: it.url, target: "_blank", rel: "noopener noreferrer", class: "ellipsis" }, icon("clip"), it.title || it.url),
       !teacherId ? h("span", { class: "note" }, it.teacherId ? `Only ${teacherNames[it.teacherId] || it.teacherId}` : "All teachers") : it.teacherId ? null : h("span", { class: "note" }, "From the centre"),
       h("button", { type: "button", class: "btn btn-soft btn-xs", "data-mat-remove": i, onclick: () => { items.splice(i, 1); msg.className = "note"; msg.textContent = "Removed. Press Save to keep it."; paint(); } }, "Remove")))
       : [h("p", { class: "note", style: "margin:0" }, "No materials for this class yet.")]));

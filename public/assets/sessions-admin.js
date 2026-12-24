@@ -13,6 +13,7 @@ import { requestOpen } from "./dossiers-admin.js";
 import { rulesFrom, rulesApply, missingParts, MISSING_LABEL, needsPhoto, hasPhoto } from "./report-rules.js";
 import { photoThumb, openPhoto, photoField } from "./proof.js";
 import { snapshotOnSave } from "./class-materials-core.js";
+import { icon } from "./icons.js";
 
 // Another page asks for a view before it opens this one: { from, to, chip }
 let wanted = null;
@@ -29,9 +30,9 @@ export async function renderSessions(main, { db, dlg, alive = () => true, go = (
   const teachers = namesOf(ts), names = Object.fromEntries(ss.docs.map((d) => [d.id, d.data().fullName || d.id])), from0Rules = rulesFrom(config);
   const today = todayIso(), [from0, to0] = view.from ? [view.from, view.to] : weekFrom(iso(thisMonday()));
   const inp = (id, type, v, extra = {}) => h("input", { id, type, value: v, class: "input-control", ...extra });
-  const from = inp("seFrom", "date", from0, { title: "From" }), to = inp("seTo", "date", to0, { title: "To" }), stu = inp("seStudent", "search", "", { placeholder: "Student name or code" });
-  const tsel = h("select", { id: "seTeacher", class: "input-control" }, h("option", { value: "" }, "All teachers"), teachers.map((t) => h("option", { value: t.id }, t.name)));
-  const ssel = h("select", { id: "seStatus", class: "input-control" }, [["", "Any attendance"], ["none", "Not marked"], ["Present", "Present"], ["Absent", "Absent"], ["Cancelled", "Cancelled"]].map(([v, l]) => h("option", { value: v }, l)));
+  const from = inp("seFrom", "date", from0, { title: "From", "aria-label": "From date" }), to = inp("seTo", "date", to0, { title: "To", "aria-label": "To date" }), stu = inp("seStudent", "search", "", { placeholder: "Student name or code" });
+  const tsel = h("select", { id: "seTeacher", "aria-label": "Teacher", class: "input-control" }, h("option", { value: "" }, "All teachers"), teachers.map((t) => h("option", { value: t.id }, t.name)));
+  const ssel = h("select", { id: "seStatus", "aria-label": "Attendance", class: "input-control" }, [["", "Any attendance"], ["none", "Not marked"], ["Present", "Present"], ["Absent", "Absent"], ["Cancelled", "Cancelled"]].map(([v, l]) => h("option", { value: v }, l)));
   const msg = h("div", { class: "msg", role: "status" }), load = h("button", { class: "btn btn-secondary", id: "seLoad", type: "button" }, "Reload");
   const chips = h("div", { class: "chips", id: "seChips" }), count = h("span", { class: "note" }), tbody = h("tbody", {});
   let chip = view.chip || "", data = [], loads = 0, noMakeup = new Map();   // noMakeup: class id -> the cancelled seats that still need a make-up
@@ -40,7 +41,7 @@ export async function renderSessions(main, { db, dlg, alive = () => true, go = (
   const setRange = ([a, b]) => { from.value = a; to.value = b; load.click(); };
   const step = (days) => setRange(weekFrom(addDays(iso(mondayOf(dateOf(from.value || today))), days)));
   const rangeBtn = (key, label) => h("button", { type: "button", class: "seg-btn", "data-range": key, onclick: () => setRange(ranges[key]()) }, label);
-  const seg = h("div", { class: "seg", role: "group", "aria-label": "Dates" }, h("button", { type: "button", class: "seg-btn", id: "sePrev", "aria-label": "Previous week", title: "Previous week", onclick: () => step(-7) }, "‹"), rangeBtn("today", "Today"), rangeBtn("week", "This week"), rangeBtn("month", "This month"), h("button", { type: "button", class: "seg-btn", id: "seNext", "aria-label": "Next week", title: "Next week", onclick: () => step(7) }, "›"));
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Dates" }, h("button", { type: "button", class: "seg-btn", id: "sePrev", "aria-label": "Previous week", title: "Previous week", onclick: () => step(-7) }, icon("left")), rangeBtn("today", "Today"), rangeBtn("week", "This week"), rangeBtn("month", "This month"), h("button", { type: "button", class: "seg-btn", id: "seNext", "aria-label": "Next week", title: "Next week", onclick: () => step(7) }, icon("right")));
   main.append(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, seg, from, h("span", { class: "note range-to" }, "to"), to, tsel, stu, ssel), h("div", { class: "actions" }, load)), h("div", { class: "toolbar-row" }, chips, count), msg,
     h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", { class: "data-table compact" }, h("thead", {}, h("tr", {}, ["Date", "Student", "Teacher", "Type", "Attendance", "Cycle", "Photo", "Report"].map((t, i) => h("th", { class: i === 7 ? "right" : "" }, t)))), tbody))),
     h("p", { class: "note" }, `From ${dmy(from0Rules)} a class needs a photo (Present or Absent) and a complete report before it is paid. Present and Absent count toward the 10-class cycle; Cancelled and make-up classes do not.`));
@@ -48,7 +49,7 @@ export async function renderSessions(main, { db, dlg, alive = () => true, go = (
   // quick attendance on the row (one-student classes, payroll not closed); then the Worker renumbers the cycle
   const statusCell = (s) => {
     if ((s.scs || []).length !== 1 || s.locked) return pill(...attendancePill(sessionStatus(s)));
-    const sc = s.scs[0], sel = h("select", { class: "att-select", "data-att": s.id }, STATUSES.map(([v, l]) => h("option", { value: v, selected: v === (s.attendance?.[sc] || "") }, l.replace(/ \(.*\)$/, ""))));
+    const sc = s.scs[0], sel = h("select", { class: "att-select", "data-att": s.id, "aria-label": `Attendance for ${names[sc] || sc}, ${dmy(s.date)}` }, STATUSES.map(([v, l]) => h("option", { value: v, selected: v === (s.attendance?.[sc] || "") }, l.replace(/ \(.*\)$/, ""))));
     sel.onchange = async () => {
       sel.disabled = true;
       try { const attendance = { ...(s.attendance || {}), [sc]: sel.value }, materials = snapshotOnSave(s, studentDocs); await updateDoc(doc(db, "sessions", s.id), { attendance, reportedAt: Date.now(), materials }); s.attendance = attendance; s.materials = materials; toast("Attendance saved"); if (await refreshRc(auth.currentUser, s) && alive()) paint(); }

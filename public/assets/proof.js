@@ -4,6 +4,8 @@
 import { uploadImage, imageUrl } from "./data.js";
 import { h, dialogEl } from "./dom.js";
 
+const touch = matchMedia("(pointer: coarse)").matches;   // a phone or tablet has no Ctrl+V and nothing to drag from
+
 const TARGET = 110 * 1024, MAX_SIDE = 1280;
 
 // Shrink a picture (File/Blob) to a JPEG of about 100 KB. Returns a Blob.
@@ -83,8 +85,8 @@ export function photoField({ user, session, disabled = false, onSaved }) {
           disabled ? null : h("button", { type: "button", class: "btn btn-secondary btn-xs", onclick: () => file.click() }, "Change")), file, cam, msg);
     } else {
       box.replaceChildren(h("div", { class: "proof-drop" + (session.proof?.invalid ? " invalid" : "") },
-        h("strong", {}, session.proof?.invalid ? "Admin marked the photo as not valid. Add a new one." : "Press Ctrl+V to paste your screenshot"),
-        h("span", { class: "note" }, "or drag the picture here"),
+        h("strong", {}, session.proof?.invalid ? "Admin marked the photo as not valid. Add a new one." : touch ? "Add the class photo" : "Press Ctrl+V to paste your screenshot"),
+        touch ? null : h("span", { class: "note" }, "or drag the picture here"),
         h("div", { class: "row", style: "justify-content:center" }, h("button", { type: "button", class: "btn btn-secondary btn-xs", disabled, "data-proof-choose": session.id, onclick: () => file.click() }, "Choose file"), h("button", { type: "button", class: "btn btn-secondary btn-xs", disabled, onclick: () => cam.click() }, "Take photo"))), file, cam, msg);
     }
   }

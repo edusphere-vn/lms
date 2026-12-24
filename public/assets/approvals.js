@@ -22,5 +22,5 @@ export function approvalQueue({ db, id, evals, studentName, teacherName, open, o
     list.replaceChildren(...(queue.length ? queue.map(row) : [h("p", { class: "note" }, "No tests waiting for approval.")]));
   }
   paint();
-  return h("section", { class: "card", id }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, "Tests waiting for approval"), h("p", { class: "card-subtitle" }, "Students and agencies see a test after you approve it")), badge), list);
+  return h("section", { class: "card", id }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "Tests waiting for approval"), h("p", { class: "card-subtitle" }, "Students and agencies see a test after you approve it")), badge), list);
 }

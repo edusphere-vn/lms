@@ -12,7 +12,7 @@ const RATE_FIELDS = [["rate_25", "25-min class"], ["rate_50", "50-min class"], [
   ["rate_demo", "Trial class (per class, all teachers)"]];
 async function rateCard(sysCard, run) {
   const cfg = Object.fromEntries((await getDocs(collection(db, "config")).catch(() => ({ docs: [] }))).docs.map((d) => [d.id, d.data()]));
-  const inputs = Object.fromEntries(RATE_FIELDS.map(([k]) => [k, h("input", { type: "number", min: "0", step: "any", "data-rate": k, class: "input-control", value: cfg[k]?.value ?? CONFIG[k]?.value ?? 0, style: "width:130px" })]));
+  const inputs = Object.fromEntries(RATE_FIELDS.map(([k]) => [k, h("input", { type: "number", min: "0", step: "any", "data-rate": k, "aria-label": RATE_FIELDS.find(([x]) => x === k)[1], class: "input-control", value: cfg[k]?.value ?? CONFIG[k]?.value ?? 0, style: "width:130px" })]));
   return sysCard("Default pay rates", "Teacher pay per class (VND). Trial classes default to 0; to add a bonus later, change one number here.",
     h("div", { class: "action-list" }, RATE_FIELDS.map(([k, label]) => h("div", { class: "action-item" }, h("span", {}, label), inputs[k]))),
     h("button", { class: "btn btn-primary", id: "saveRates", type: "button", onclick: run(async () => {
@@ -24,7 +24,7 @@ async function rateCard(sysCard, run) {
 // Class report rules: from this date, reports lock in order, need a class photo, and only complete reports are paid.
 async function rulesCard(sysCard, run) {
   const cfg = Object.fromEntries((await getDocs(collection(db, "config")).catch(() => ({ docs: [] }))).docs.map((d) => [d.id, d.data()]));
-  const input = h("input", { type: "date", id: "rulesFrom", class: "input-control", value: rulesFrom(cfg), style: "width:170px" });
+  const input = h("input", { type: "date", id: "rulesFrom", "aria-label": "Rules apply to classes from", class: "input-control", value: rulesFrom(cfg), style: "width:170px" });
   return sysCard("Class report rules", "Photo required, reports in order, pay only for complete reports",
     h("ul", { class: "note", style: "margin:0 0 10px 18px;padding:0" },
       h("li", {}, "A report is complete when attendance is marked, a class photo is attached (Present or Absent) and the three report boxes are filled."),
@@ -58,7 +58,7 @@ async function accessResult() {
 export async function renderSystem(main, c) {
   const { dlg, reload: render } = c;
   const msg = h("div", { class: "msg", role: "status" }), out = h("div", { style: "margin-top:18px" });
-  const sysCard = (title, desc, ...body) => h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, title), h("div", { class: "card-desc" }, desc))), h("div", { class: "card-body" }, ...body.filter(Boolean)));
+  const sysCard = (title, desc, ...body) => h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h2", { class: "card-title" }, title), h("div", { class: "card-desc" }, desc))), h("div", { class: "card-body" }, ...body.filter(Boolean)));
   const run = (fn) => async (e) => { const b = e.currentTarget; b.disabled = true; msg.className = "msg"; msg.textContent = "Working..."; try { msg.className = "msg ok"; msg.textContent = await fn(); } catch (err) { msg.className = "msg err"; msg.textContent = "Error: " + (err.code || err.message); } b.disabled = false; };
   const repBody = h("div", {}), access = h("div", { id: "accessResult", role: "status" });
   const grid = h("div", { class: "system-cards" },

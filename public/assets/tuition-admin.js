@@ -4,6 +4,7 @@ import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc } from "./fireba
 import { rowsOf } from "./data.js";
 import { h, dmy, vnd, pill, toast, todayIso, downloadText, csvCell, norm, kpi, plural, formDialog } from "./dom.js";
 import { paidOf, debtOf, statusOf, isOverdue, STATUS_TEXT, STATUS_PILL, totalsOf, validateTuition, lastPayment } from "./tuition-core.js";
+import { icon } from "./icons.js";
 
 export async function renderTuition(main, { db, dlg, alive = () => true }) {
   const [tu, ss, es, ags] = await Promise.all([getDocs(collection(db, "tuition")), getDocs(collection(db, "students")), getDocs(collection(db, "enrollments")), getDocs(collection(db, "agencies"))]);
@@ -13,8 +14,8 @@ export async function renderTuition(main, { db, dlg, alive = () => true }) {
   let rows = rowsOf(tu).sort((a, b) => (students[a.sc]?.fullName || a.sc).localeCompare(students[b.sc]?.fullName || b.sc));
   const today = todayIso();
   const search = h("input", { type: "search", id: "tuSearch", class: "input-control", placeholder: "Student name or code" });
-  const st = h("select", { id: "tuStatus", class: "input-control" }, [["", "All statuses"], ["paid", STATUS_TEXT.paid], ["partial", STATUS_TEXT.partial], ["pending", STATUS_TEXT.pending], ["overdue", "Overdue"]].map(([v, l]) => h("option", { value: v }, l)));
-  const ag = h("select", { id: "tuAgency", class: "input-control" }, h("option", { value: "" }, "All agencies"), Object.entries(agencies).map(([v, l]) => h("option", { value: v }, l)));
+  const st = h("select", { id: "tuStatus", "aria-label": "Payment status", class: "input-control" }, [["", "All statuses"], ["paid", STATUS_TEXT.paid], ["partial", STATUS_TEXT.partial], ["pending", STATUS_TEXT.pending], ["overdue", "Overdue"]].map(([v, l]) => h("option", { value: v }, l)));
+  const ag = h("select", { id: "tuAgency", "aria-label": "Agency", class: "input-control" }, h("option", { value: "" }, "All agencies"), Object.entries(agencies).map(([v, l]) => h("option", { value: v }, l)));
   const kpis = h("div", { class: "kpi-strip", id: "tuKpis" }), tbody = h("tbody", {}), count = h("span", { class: "note", id: "tuCount" });
   const view = () => { const q = norm(search.value); return rows.filter((r) => (!q || norm(`${students[r.sc]?.fullName || ""} ${r.sc}`).includes(q)) && (!ag.value || r.agencyId === ag.value)
     && (!st.value || (st.value === "overdue" ? isOverdue(r, today) : statusOf(r) === st.value))); };
@@ -27,7 +28,7 @@ export async function renderTuition(main, { db, dlg, alive = () => true }) {
       return h("tr", { "data-tuition": r.id },
         h("td", {}, h("strong", {}, students[r.sc]?.fullName || r.sc), h("div", { class: "cell-sub" }, [r.sc, r.packageLabel || r.courseId].filter(Boolean).join(", "))), h("td", { class: "mono" }, vnd(r.totalFee)), h("td", { class: "mono good" }, vnd(paidOf(r))),
         h("td", { class: "mono" + (debtOf(r) ? " bad" : "") }, vnd(debtOf(r))), h("td", { class: "mono" }, r.dueDate ? dmy(r.dueDate) : "—"), h("td", {}, pill(STATUS_TEXT[s], STATUS_PILL[s]), over ? [" ", pill("Overdue", "amber")] : null),
-        h("td", { class: "actions-cell" }, debtOf(r) ? h("button", { class: "btn btn-primary btn-xs", type: "button", "data-pay": r.id, onclick: () => addPayment(r) }, "+ Payment") : null, h("button", { class: "btn btn-secondary btn-xs", type: "button", "data-edit": r.id, onclick: () => openForm(r) }, "Edit"), h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => del(r) }, "Delete")));
+        h("td", { class: "actions-cell" }, debtOf(r) ? h("button", { class: "btn btn-primary btn-xs", type: "button", "data-pay": r.id, onclick: () => addPayment(r) }, "+ Payment") : null, h("button", { class: "btn btn-secondary btn-xs", type: "button", "data-edit": r.id, onclick: () => openForm(r) }, "Edit"), h("button", { class: "btn btn-danger-soft btn-xs", type: "button", onclick: () => del(r) }, "Delete")));
     }) : [h("tr", {}, h("td", { colspan: "7", class: "note" }, rows.length ? "No records match the filters." : "No fees yet. Use + Add fee to enter one."))]));
   };
   for (const el of [st, ag]) el.onchange = paint; search.oninput = paint;
@@ -68,13 +69,13 @@ export async function renderTuition(main, { db, dlg, alive = () => true }) {
         h("input", { placeholder: "Receipt no.", value: i.receiptNo || "", style: "width:130px", oninput: (e) => { i.receiptNo = e.target.value; } }), h("input", { type: "date", value: i.date || "", style: "width:150px", oninput: (e) => { i.date = e.target.value; } }),
         h("input", { type: "number", min: "0", step: "any", placeholder: "Amount", value: i.amount ?? "", style: "width:140px", oninput: (e) => { i.amount = e.target.value === "" ? "" : Number(e.target.value); recalc(); } }),
         h("input", { placeholder: "Method (bank transfer...)", value: i.method || "", style: "flex:1;min-width:140px", oninput: (e) => { i.method = e.target.value; } }), h("input", { placeholder: "Note", value: i.note || "", style: "flex:1;min-width:120px", oninput: (e) => { i.note = e.target.value; } }),
-        h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => { insts.splice(k, 1); paintInst(); } }, "✕"))));
+        h("button", { class: "btn btn-secondary btn-xs", type: "button", onclick: () => { insts.splice(k, 1); paintInst(); }, "aria-label": "Remove this payment" }, icon("close")))));
       recalc();
     };
     const recalc = () => { const probe = { totalFee: Number(fee.value) || 0, installments: insts }; sum.textContent = `Paid ${vnd(paidOf(probe))} · owed ${vnd(debtOf(probe))} · ${STATUS_TEXT[statusOf(probe)]}`; };
     fee.oninput = recalc; stu.onchange = fillEnr;
     const form = h("form", { method: "dialog" }, h("h3", {}, editing ? "Edit fee" : "Add fee"),
-      h("label", {}, "Student"), stu, h("label", {}, "Package"), enr, h("label", {}, "Package name (shown to the student)"), pkg, h("label", {}, "Total package fee (VND)"), fee, h("label", {}, "Due date"), due,
+      h("label", { for: "tuStudent" }, "Student"), stu, h("label", { for: "tuEnroll" }, "Package"), enr, h("label", { for: "tuPackage" }, "Package name (shown to the student)"), pkg, h("label", { for: "tuFee" }, "Total package fee (VND)"), fee, h("label", { for: "tuDue" }, "Due date"), due,
       h("h4", {}, "Payments"), list, h("button", { class: "btn btn-soft btn-xs", type: "button", id: "tuAddInst", onclick: () => { insts.push({ receiptNo: "", date: todayIso(), amount: "", method: "", note: "" }); paintInst(); } }, "+ Add payment"), sum, msg,
       h("div", { class: "row" }, h("button", { type: "button", class: "s", onclick: () => dlg.close() }, "Cancel"), h("button", { type: "submit", class: "p" }, "Save")));
     form.addEventListener("submit", async (e) => {
@@ -92,6 +93,6 @@ export async function renderTuition(main, { db, dlg, alive = () => true }) {
   }
   main.replaceChildren(kpis, h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, st, ag, count), h("div", { class: "actions" }, h("button", { class: "btn btn-secondary", id: "tuCsv", type: "button", onclick: csv }, "Download CSV"), h("button", { class: "btn btn-primary", id: "tuAdd", type: "button", onclick: () => openForm() }, "+ Add fee"))),
     h("div", { class: "card" },
-      h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Student", "Total fee", "Paid", "Owed", "Due date", "Status", ""].map((t) => h("th", {}, t)))), tbody))));
+      h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Student", "Total fee", "Paid", "Owed", "Due date", "Status", "Actions"].map((t) => h("th", {}, t)))), tbody))));
   paint();
 }

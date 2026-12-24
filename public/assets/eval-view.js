@@ -4,7 +4,7 @@ import { kindOf, totalOf, levelOf } from "./eval-core.js";
 
 export function evalTable(ev, sp) {
   const keys = Object.keys(ev.scores || {}).filter((k) => k !== "Band Score"), cols = keys.length ? keys : sp.criteria, tot = totalOf(ev, sp);
-  return h("div", { class: "wrap" }, h("table", { class: "evtable" }, h("thead", {}, h("tr", {}, ["Date", ...cols, sp.ielts ? "Band Score" : "Total", "Level"].map((t) => h("th", {}, t)))),
+  return h("div", { class: "wrap", tabindex: "0", role: "region", "aria-label": "Test scores" }, h("table", { class: "evtable" }, h("thead", {}, h("tr", {}, ["Date", ...cols, sp.ielts ? "Band Score" : "Total", "Level"].map((t) => h("th", {}, t)))),
     h("tbody", {}, h("tr", {}, h("td", {}, dmy(ev.date)), cols.map((k) => h("td", {}, ev.scores?.[k] ?? "")), h("td", {}, h("strong", {}, tot ?? "")), h("td", {}, h("strong", {}, ev.level || levelOf(sp.scale, tot)))))));
 }
 // badge: phần tử trạng thái (chỉ giáo viên / admin thấy), null với học viên và agency

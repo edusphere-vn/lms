@@ -15,11 +15,15 @@ async function afterLogin(user) {
 // Runs a form's action with its button off, so a second click does nothing while the first is working.
 const onSubmit = (id, msgId, wrong, action) => $(id).addEventListener("submit", async (e) => {
   e.preventDefault(); say(msgId, "");
-  const btn = $(id).querySelector("button[type=submit]"); btn.disabled = true;
+  const btn = $(id).querySelector("button[type=submit]"), label = btn.textContent; btn.disabled = true; btn.textContent = "Please wait...";
   try { await action(); } catch (err) { say(msgId, authErrorText(err, wrong)); }
-  btn.disabled = false;
+  btn.disabled = false; btn.textContent = label;
 });
 
+$("showPassword").addEventListener("click", (e) => {
+  const on = $("password").type === "password"; $("password").type = on ? "text" : "password";
+  e.currentTarget.textContent = on ? "Hide" : "Show"; e.currentTarget.setAttribute("aria-pressed", String(on));
+});
 onSubmit("loginForm", "loginMsg", "Wrong username or password.", async () => {
   busy = true;
   await afterLogin((await signInWithEmailAndPassword(auth, usernameToEmail($("username").value), $("password").value)).user);

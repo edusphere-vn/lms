@@ -114,14 +114,14 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
   // ---------- General ----------
   function levelTable() {
     const sp = spec(), nos = [0, 1, 2, 3, 4, 5, ...evs().map((e) => e.rcNo).filter((n) => n > 5)].filter((n, i, a) => a.indexOf(n) === i).sort((a, b) => a - b);
-    return h("div", { class: "wrap" }, h("table", { class: "evtable", id: "levelTable" }, h("thead", {}, h("tr", {}, ["Test", "Date", ...sp.criteria, sp.ielts ? "Band Score" : "Total", "Level", canEval ? "" : null].filter((t) => t !== null).map((t) => h("th", {}, t)))),
+    return h("div", { class: "wrap", tabindex: "0", role: "region", "aria-label": "Student's level table" }, h("table", { class: "evtable", id: "levelTable" }, h("thead", {}, h("tr", {}, ["Test", "Date", ...sp.criteria, sp.ielts ? "Band Score" : "Total", "Level", canEval ? "Actions" : null].filter((t) => t !== null).map((t) => h("th", {}, t)))),
       h("tbody", {}, nos.map((no) => { const ev = evOf(no), tot = ev ? totalOf(ev, sp) : null;
         return h("tr", { "data-remark": kindOf(no) }, h("th", { scope: "row" }, kindOf(no), ev && canEval ? badge(ev.status, true) : null), h("td", {}, ev ? dmy(ev.date) : ""), sp.criteria.map((k) => h("td", {}, ev?.scores?.[k] ?? "")), h("td", { class: "lv-total" }, tot ?? ""), h("td", {}, ev ? ev.level || levelOf(sp.scale, tot) : h("span", { class: "note" }, "—")),
           canEval ? h("td", { class: "lv-act" }, h("button", { type: "button", class: "s", "data-evedit": no, disabled: ev?.status === "Approved" && !canApprove, onclick: () => { if (no > 0 && rcNos().includes(no)) { tab = "rc" + no; } else { editNo = no; } render(); } }, ev ? "Edit" : "Enter")) : null); }))));
   }
   function comparison() {
     const rows = Object.values(RUBRICS).filter((r) => r.scale === "CEFR100");
-    return h("div", { class: "wrap" }, h("table", { class: "evtable" }, h("tbody", {}, [["CEFR", ...rows.map((r) => r.level)], ["Score", ...rows.map((r) => (r.max === 100 ? `${r.min} – 100` : `${r.min} – ${r.max}`))], ["IELTS Band", ...rows.map((r) => r.ielts)]].map((row, i) => h("tr", {}, row.map((c, j) => h(j === 0 || i === 0 ? "th" : "td", {}, c)))))));
+    return h("div", { class: "wrap", tabindex: "0", role: "region", "aria-label": "Score scale" }, h("table", { class: "evtable" }, h("tbody", {}, [["CEFR", ...rows.map((r) => r.level)], ["Score", ...rows.map((r) => (r.max === 100 ? `${r.min} – 100` : `${r.min} – ${r.max}`))], ["IELTS Band", ...rows.map((r) => r.ielts)]].map((row, i) => h("tr", {}, row.map((c, j) => h(j === 0 || i === 0 ? "th" : "td", {}, c)))))));
   }
   function attendanceGrid() {
     const all = counted(), groups = new Map();

@@ -6,6 +6,7 @@ import { mountDossier } from "./dossier.js";
 import { approvalQueue } from "./approvals.js";
 import { docs, rowsOf, latestEnrollment } from "./data.js";
 import { h, pill } from "./dom.js";
+import { icon } from "./icons.js";
 
 let wanted = null;
 export const requestOpen = (sc) => { wanted = sc; };
@@ -24,7 +25,7 @@ export async function renderDossiers(main, { db, alive = () => true, setBadge = 
     if (!alive()) return;
     const box = h("div", {});
     main.replaceChildren(box);
-    mountDossier({ db, user: auth.currentUser, role: "admin", students: byId, sessions, courseOf: { ...courseOf }, evaluations, teachers, onChange: () => {} }, [sc], box, { head: true, closeLabel: "← All students", onClose: back });
+    mountDossier({ db, user: auth.currentUser, role: "admin", students: byId, sessions, courseOf: { ...courseOf }, evaluations, teachers, onChange: () => {} }, [sc], box, { head: true, closeLabel: [icon("left"), "All students"], onClose: back });
   };
   const back = async () => { wanted = null; main.replaceChildren(); await renderDossiers(main, { db, alive, setBadge }); };
 
@@ -32,7 +33,7 @@ export async function renderDossiers(main, { db, alive = () => true, setBadge = 
 
   const search = h("input", { type: "search", id: "dsSearch", class: "input-control", placeholder: "Student name or code" });
   const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort();
-  const sel = (id, label, opts) => h("select", { id, class: "input-control" }, h("option", { value: "" }, label), opts.map(([v, l]) => h("option", { value: v }, l)));
+  const sel = (id, label, opts) => h("select", { id, class: "input-control", "aria-label": label.replace("All ", "Filter by ") }, h("option", { value: "" }, label), opts.map(([v, l]) => h("option", { value: v }, l)));
   const tsel = sel("dsTeacher", "All teachers", Object.entries(teachers).sort((a, b) => a[1].localeCompare(b[1]))), csel = sel("dsCourse", "All courses", uniq(enrolls.map((e) => e.courseId)).map((c) => [c, c])), asel = sel("dsAgency", "All agencies", uniq(students.map((s) => s.agencyId)).map((a) => [a, a]));
   const count = h("span", { class: "pill pill-slate", id: "dsCount" }), tbody = h("tbody", {});
   const paint = () => {
@@ -48,8 +49,8 @@ export async function renderDossiers(main, { db, alive = () => true, setBadge = 
   for (const el of [tsel, csel, asel]) el.onchange = paint; search.oninput = paint;
   main.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, tsel, csel, asel)),
     h("div", { class: "overview-split wide-left" },
-      h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, "Student reports"), h("div", { class: "card-desc" }, "Click a student to open their report: General, RC1..n and tests")), count),
-        h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Student", "Course", "Teacher", "Agency", ""].map((t) => h("th", {}, t)))), tbody))),
+      h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h2", { class: "card-title" }, "Student reports"), h("div", { class: "card-desc" }, "Click a student to open their report: General, RC1..n and tests")), count),
+        h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Student", "Course", "Teacher", "Agency", "Actions"].map((t) => h("th", {}, t)))), tbody))),
       qbox));
   paint();
   if (wanted) { const sc = wanted; wanted = null; await open(sc); }

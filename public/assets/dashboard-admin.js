@@ -57,9 +57,9 @@ export async function renderDashboard(main, { db, alive, go, setBadge }) {
       kpi("Tests to approve", waiting.length, `${plural(done10.length, "finished cycle")} without a test`, { tone: waiting.length ? "warn" : "", onclick: () => go("dossiers") }),
       kpi("Active teachers", teacherRows.filter(active).length, `Pay period ends ${dm(last)}`, { onclick: () => go("payroll") })),
     h("div", { class: "overview-split" },
-      h("section", { class: "card" }, h("div", { class: "card-header" }, h("h3", { class: "card-title" }, "To do first"), pill(plural(todo.length, "item"), "slate")),
+      h("section", { class: "card" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, "To do first"), pill(plural(todo.length, "item"), "slate")),
         h("div", { class: "card-body action-list", id: "overviewTodoList" }, todo.length ? todo : h("p", { class: "note" }, "Nothing waiting. Every past class is marked and every cycle has its test."))),
       h("div", { class: "stack" }, queue,
-      h("section", { class: "card" }, h("div", { class: "card-header" }, h("h3", { class: "card-title" }, "Classes today"), h("span", { class: "note" }, "Vietnam time")),
+      h("section", { class: "card" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, "Classes today"), h("span", { class: "note" }, "Vietnam time")),
       todays.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Time", "Student", "Teacher", "Status"].map((t) => h("th", {}, t)))), h("tbody", {}, todays.map(row)))) : h("div", { class: "card-body note" }, "No classes today.")))));
 }

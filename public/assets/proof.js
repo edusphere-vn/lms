@@ -28,11 +28,14 @@ export async function shrinkImage(file, { target = TARGET, maxSide = MAX_SIDE } 
 // Object URL of a class photo.
 const photoUrl = (user, s) => imageUrl(user, "/api/proof/get", { sessionId: s.id }, s.proof.key);
 
+// Loads a picture only when it comes near the screen: a month of classes holds hundreds of them.
+const near = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { near.unobserve(e.target); e.target.loadPhoto(); } }, { rootMargin: "300px" });
 // Small picture that loads itself. onClick opens the large view.
 export function photoThumb(user, s, { size = "sm", onClick } = {}) {
   const img = h("img", { alt: "Class photo", class: "proof-img", loading: "lazy" });
   const box = h(onClick ? "button" : "span", { type: onClick ? "button" : null, class: `proof-thumb ${size}`, "data-proof": s.id, title: "Class photo", onclick: onClick || null }, img);
-  photoUrl(user, s).then((u) => { img.src = u; }).catch(() => { box.classList.add("gone"); box.title = "Photo not available"; });
+  box.loadPhoto = () => photoUrl(user, s).then((u) => { img.src = u; }).catch(() => { box.classList.add("gone"); box.title = "Photo not available"; });
+  near.observe(box);
   return box;
 }
 

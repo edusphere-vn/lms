@@ -1,9 +1,24 @@
 // Hàm đọc dữ liệu và gọi Worker dùng chung cho mọi trang (không dựng DOM).
-import { collection, getDocs, writeBatch, API_BASE } from "./firebase.js";
+import { collection, getDocs, onSnapshot, writeBatch, API_BASE } from "./firebase.js";
 
 // Ảnh chụp Firestore thành mảng object; key là tên trường giữ mã tài liệu (mặc định "id").
 export const rowsOf = (snap, key = "id") => snap.docs.map((d) => ({ [key]: d.id, ...d.data() }));
 export const docs = async (q, key) => rowsOf(await getDocs(q), key);
+// The same rows as docs(), read from the server once per open tab and then kept up to date by a listener: opening the page
+// again costs no reads, only classes that change do. For large reads that repeat (the free plan has 50,000 reads a day).
+// range: what the key covers right now (e.g. dates); a new range replaces the old listener.
+const live = new Map();
+export async function liveDocs(key, range, q) {
+  if (live.get(key)?.range !== range) {
+    live.get(key)?.stop();
+    const entry = { range, snap: null, stop: () => {} }; live.set(key, entry);
+    entry.first = new Promise((resolve, reject) => {
+      entry.stop = onSnapshot(q, (snap) => { entry.snap = snap; resolve(); }, (e) => { if (live.get(key) === entry) live.delete(key); reject(e); });
+    });
+  }
+  const entry = live.get(key); await entry.first;
+  return rowsOf(entry.snap);
+}
 // Danh sách { id, name } (giáo viên, agency...) để hiện tên thay cho mã.
 export const namesOf = (snap) => snap.docs.map((d) => ({ id: d.id, name: d.data().name || d.id }));
 // Phần dữ liệu phụ: lỗi (vd. thiếu quyền) thì dùng giá trị mặc định thay vì làm hỏng cả trang.

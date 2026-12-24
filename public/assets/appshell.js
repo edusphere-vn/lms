@@ -2,7 +2,7 @@
 // Mỗi trang (view-section) được vẽ một lần rồi chỉ ẩn/hiện, trừ trang đặt refresh:true thì vẽ lại mỗi lần mở.
 import { auth, signOut } from "./firebase.js";
 import { openPasswordDialog } from "./account.js";
-import { h, initials, todayIso, dayName, shortDate } from "./dom.js";
+import { h, initials, todayIso, dayName, dm } from "./dom.js";
 import { icon } from "./icons.js";
 
 const leave = () => signOut(auth);
@@ -122,5 +122,5 @@ export function mountAppShell({ root, brandSub, identity, groups, topRight, hero
   return api;
 }
 
-// "Wed, Dec 23" on the right of the top bar (Vietnam date, like every class time)
-export const todayChip = () => h("span", { class: "today-chip" }, `${dayName(todayIso())}, ${shortDate(todayIso())}`);
+// "Wed 23/12" on the right of the top bar (Vietnam date, like every class time)
+export const todayChip = () => h("span", { class: "today-chip" }, `${dayName(todayIso())} ${dm(todayIso())}`);

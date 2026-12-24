@@ -543,6 +543,7 @@ test("time-core: Vietnam date and time, whatever the clock zone of the computer"
   assert.equal(TC.addMinutes("23:40", 50), "00:30"); assert.equal(TC.addMinutes("00:10", -60), "23:10");
   const cls = { date: "2026-12-23", time: "09:00", minutes: 50 }, at = (h, m) => Date.UTC(2026, 11, 23, h - 7, m);
   assert.equal(TC.classPhase(cls, at(8, 59)), "next"); assert.equal(TC.classPhase(cls, at(9, 0)), "now"); assert.equal(TC.classPhase(cls, at(9, 49)), "now"); assert.equal(TC.classPhase(cls, at(9, 50)), "past");
+  assert.equal(TC.minutesTo(cls, at(8, 40)), 20); assert.equal(TC.minutesTo(cls, at(9, 5)), -5); assert.equal(TC.minutesTo({ date: "2026-12-23" }), null);
   assert.equal(TC.classPhase({ date: "2026-12-22" }, at(9, 0)), "past"); assert.equal(TC.classPhase({ date: "2026-12-23" }, at(9, 0)), "now");
 });
 test("report-rules: a report opens at the Vietnam start time, not at the teacher's local time", () => {
@@ -633,4 +634,25 @@ test("teacher quality: on time, late, missing, substitute, renewed", () => {
   const enrollments = [{ sc: "A", teacherId: "T1", startDate: "2026-09-01", endDate: "2026-12-10" }, { sc: "A", teacherId: "T1", startDate: "2026-12-11" }, { sc: "B", teacherId: "T1", startDate: "2026-09-01", endDate: "2026-12-05" }, { sc: "C", teacherId: "T1", startDate: "2026-09-01", endDate: "2026-12-30" }];
   const [t1, t2] = teacherQuality({ teachers: [{ id: "T1", name: "Al" }, { id: "T2", name: "Bea" }], sessions, enrollments, ym: "2026-12", today: "2026-12-20", rulesFrom: "2026-12-14", now: at("2026-12-20T21:00") });
   assert.deepEqual([t1.taught, t1.onTime, t1.late, t1.missing, t1.cancelled, t1.handedOver, t1.onTimePct, t1.ended, t1.renewed], [2, 1, 1, 1, 1, 1, 33, 2, 1]); assert.equal(t2.onTimePct, 100);
+});
+
+// ---- Day board and the headline of a student's report ----
+import * as DB from "../public/assets/day-core.js";
+const dayCls = (o) => ({ teacherId: "T1", scs: ["S1"], date: "2026-12-15", time: "09:00", minutes: 50, attendance: {}, ...o });
+test("day-core: state of a class now", () => {
+  const from = "2026-12-14", at = (h, m) => Date.UTC(2026, 11, 15, h - 7, m), st = (o, now) => DB.dayState(dayCls({ id: "a", ...o }), from, now);   // the class is 09:00-09:50
+  assert.equal(st({}, at(8, 0)), "next"); assert.equal(st({}, at(9, 10)), "now"); assert.equal(st({}, at(10, 0)), "todo");
+  assert.equal(st(done, at(9, 10)), "done"); assert.equal(st({ attendance: { S1: "Present" } }, at(10, 0)), "todo"); assert.equal(st({ attendance: { S1: "Cancelled" } }, at(8, 0)), "off");
+  assert.equal(st({ date: "2026-12-10", attendance: { S1: "Present" } }, at(10, 0)), "done");   // before the report rules only attendance counts
+});
+test("day-core: rows, lanes and the hours shown", () => {
+  const d = DB.dayRows([dayCls({ id: "a", time: "09:10" }), dayCls({ id: "b", time: "09:30", minutes: 25 }), dayCls({ id: "c", time: "10:00", minutes: 25 }), dayCls({ id: "d", teacherId: "T2", time: "20:00", minutes: 25 }), dayCls({ id: "e", time: "" })]);
+  assert.equal(d.from, 540); assert.equal(d.to, 1230); assert.deepEqual(d.rows.map((r) => [r.teacherId, r.lanes]), [["T1", 2], ["T2", 1]]);
+  assert.deepEqual(d.rows[0].blocks.map((b) => [b.s.id, b.lane]), [["a", 0], ["b", 1], ["c", 0]]);
+  assert.deepEqual(DB.dayRows([]).rows, []);
+});
+test("perf-chart: headline of the report", () => {
+  const ielts = EV.evalSpec("IELTS_SP"), esl = EV.evalSpec("ESL_AD"), p = (no, total) => ({ no, kind: EV.kindOf(no), total });
+  assert.equal(PC.progressHeadline([p(0, 4.5), p(2, 5.5)], ielts), "Up 1 band since the entrance test"); assert.equal(PC.progressHeadline([p(1, 48), p(2, 62)], esl), "Up 14 points since Exam 1");
+  assert.equal(PC.progressHeadline([p(1, 62), p(2, 60)], esl), "Latest test: 60/100"); assert.equal(PC.progressHeadline([p(1, 5)], ielts), "Latest test: band 5");
 });

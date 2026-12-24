@@ -7,7 +7,7 @@ import { renderReportPanel } from "./report-view.js";
 import { packageUse, LOW_LEFT } from "./package-core.js";
 import { buildReport } from "./report-core.js";
 import { paidOf, debtOf, statusOf, isOverdue, rateOf, commissionOf, totalsOf, STATUS_TEXT, STATUS_PILL, lastPayment } from "./tuition-core.js";
-import { h, dmy, vnd, pill, kpi, todayIso, downloadText, csvCell, norm, plural, cycleStrip } from "./dom.js";
+import { h, dmy, vnd, pill, kpi, todayIso, downloadText, csvCell, norm, plural, cycleStrip, absentNote } from "./dom.js";
 
 export async function startAgency({ db, user, profile, root }) {
   const { agencyId } = await requireClaim(user, "agency", "agencyId");
@@ -32,7 +32,7 @@ export async function startAgency({ db, user, profile, root }) {
     const testState = (s, r) => { const done = evaluations.filter((e) => e.sc === s.id).sort((x, y) => y.rcNo - x.rcNo)[0]; return r.inRc >= 10 && done?.rcNo !== r.rcNo ? h("span", { class: "warn" }, "Test not out yet") : done ? h("span", { class: "good" }, `RC${done.rcNo} test published`) : null; };
     const row = (s) => { const r = buildReport({ sc: s.id, sessions, evaluations }), use = useOf(s.id);
       return h("button", { type: "button", class: "agency-stu-card" + (s.id === selected ? " selected" : ""), "data-sc": s.id, "aria-pressed": String(s.id === selected), onclick: () => { selected = s.id; paintList(); paintPanel(); if (matchMedia("(max-width: 1023px)").matches) panel.scrollIntoView({ block: "start" }); } },
-        h("span", { class: "spread" }, h("b", { class: "ellipsis" }, s.fullName || s.id), h("span", { class: "note mono" }, `RC${r.rcNo}, ${r.inRc}/10`)), cycleStrip(r.inRc, r.marks, { no: r.rcNo }),
+        h("span", { class: "spread" }, h("b", { class: "ellipsis" }, s.fullName || s.id), h("span", { class: "note mono" }, `RC${r.rcNo}, ${r.inRc}/10`, absentNote(r.marks))), cycleStrip(r.inRc, r.marks, { no: r.rcNo }),
         h("span", { class: "note ellipsis" }, [s.id, courseOf[s.id]?.courseId].filter(Boolean).join(", ")), h("span", { class: "note spread" }, h("span", { class: use && use.left <= LOW_LEFT ? "warn" : null }, use ? `${use.left} of ${use.total} left` : plural(r.counted, "class", "classes")), testState(s, r))); };
     function paintList() { const q = norm(search.value), shown = students.filter((s) => !q || norm(`${s.fullName || ""} ${s.id}`).includes(q)); list.replaceChildren(...(shown.length ? shown.map(row) : [h("p", { class: "note" }, "No student matches this search.")])); }
     function paintPanel() {

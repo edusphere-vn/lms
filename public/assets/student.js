@@ -15,7 +15,7 @@ import { loadHolidays, holidayStrip } from "./holidays.js";
 import { LEAVE_STATUS } from "./leave-core.js";
 import { loadLeaves, leaveList, askStudentLeave } from "./leave.js";
 import { classPhase } from "./time-core.js";
-import { h, dmy, dm, dayName, vnd, pill, kpi, plural, byTime, toast, todayIso, safeUrl, initials, endTime, copyText, cycleStrip } from "./dom.js";
+import { h, dmy, dm, dayName, vnd, pill, kpi, plural, byTime, toast, todayIso, safeUrl, initials, endTime, copyText, cycleStrip, absentNote } from "./dom.js";
 
 const copy = async (text) => toast(await copyText(text) ? "Class link copied" : "Could not copy. Copy it yourself: " + text);
 
@@ -42,7 +42,7 @@ export async function startStudent({ db, user, profile, root }) {
   const cycleText = `RC${rep.rcNo}, ${rep.inRc}/10`;
   const hero = h("div", { class: "student-hero-bar", id: "studentHero" }, h("span", { class: "stu-initials" }, initials(name)),
     h("div", { class: "grow" }, h("strong", { class: "hero-name" }, name), h("div", { class: "note" }, [sc, courseOf[sc]?.courseId, teacherList && `Teacher: ${teacherList}`].filter(Boolean).join(", "))),
-    h("div", { class: "hero-cycle" }, h("div", { class: "spread small" }, h("span", {}, "This cycle"), h("b", { class: "mono" }, cycleText)), cycleStrip(rep.inRc, rep.marks, { no: rep.rcNo })));
+    h("div", { class: "hero-cycle" }, h("div", { class: "spread small" }, h("span", {}, "This cycle"), h("b", { class: "mono" }, cycleText, absentNote(rep.marks))), cycleStrip(rep.inRc, rep.marks, { no: rep.rcNo })));
 
   const typeOf = (x) => { const r = rcOf(x, sc); return x.kind === "demo" ? pill("Trial", "amber") : x.makeupOf ? pill("Make-up", "amber") : r ? pill(`RC${r.no}, class ${r.seq}/10`, "blue") : pill("Regular", "slate"); };
   const lessonOf = (x) => x.topic || courseOf[sc]?.courseId || "1-on-1 class";

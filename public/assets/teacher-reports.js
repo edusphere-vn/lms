@@ -12,7 +12,7 @@ import { hwLine, openAssign } from "./homework.js";
 import { readDraft, keepDraft, dropDraft } from "./local-draft.js";
 import { doc, updateDoc } from "./firebase.js";
 import { callApi } from "./data.js";
-import { h, dm, dmy, iso, mondayOf, dateOf, addDays, thisMonday, weekLabel, endTime, pill, toast, dayName, byTime, cycleStrip, plural } from "./dom.js";
+import { h, dm, dmy, iso, mondayOf, dateOf, addDays, thisMonday, weekLabel, endTime, pill, toast, dayName, byTime, cycleStrip, absentNote, plural } from "./dom.js";
 import { icon } from "./icons.js";
 
 const TEXT = ["topic", "lesson", "feedback"];
@@ -33,13 +33,14 @@ export function reportsPage(t) {
   }
   function row(s) {
     const sc = s.scs[0], r = rcOf(s, sc), open = openId === s.id, lk = t.lockFor(s), miss = t.missOf(s);
+    const marks = r ? cycleMarks(sessions, sc, r.no).slice(0, r.seq) : [];   // the cycle as it was on this class
     const about = [s.scs.length > 1 ? `Group (${s.scs.length})` : t.courseOf[sc]?.courseId, `${s.minutes || 25} min`, s.kind === "demo" ? "Trial" : s.makeupOf ? "Make-up" : null].filter(Boolean).join(" · ");
     const flip = () => { openId = open ? null : s.id; repaint(); };
     // the whole row opens with a click; the button inside carries it for the keyboard, because the photo is a button of its own
     const head = h("div", { class: "rep-head", onclick: flip },
       h("span", { class: "rep-date" }, h("b", {}, `${dayName(s.date)} ${s.date.slice(8)}`), h("span", { class: "mono note" }, s.time ? `${s.time}–${endTime(s.time, s.minutes || 25)}` : "—")),
       h("span", { class: "rep-who" }, h("b", {}, namesOf(s)), h("span", { class: "note" }, about)),
-      h("span", { class: "rep-rc" }, r ? [cycleStrip(r.seq, cycleMarks(sessions, sc, r.no), { no: r.no }), h("span", { class: "note mono" }, `RC${r.no} · ${r.seq}/10`)] : h("span", { class: "note" }, "—")),
+      h("span", { class: "rep-rc" }, r ? [cycleStrip(r.seq, marks, { no: r.no }), h("span", { class: "note mono" }, `RC${r.no} · ${r.seq}/10`, absentNote(marks))] : h("span", { class: "note" }, "—")),
       h("span", { class: "rep-att" }, lk ? pill(lk.kind === "future" ? "Coming up" : "Locked", "slate") : pill(...attendancePill(sessionStatus(s)))), h("span", { class: "rep-photo" }, photoCell(s, lk)), h("button", { type: "button", class: "chev", "aria-expanded": String(open), "aria-label": `Report of ${namesOf(s)}, ${dayName(s.date)} ${s.date.slice(8)}` }, icon("down")));
     return h("div", { class: "rep-row" + (open ? " open" : "") + (lk ? " locked" : "") + (!miss.length ? " done" : ""), "data-id": s.id, "data-state": lk ? "locked" : miss.length ? "todo" : "done" }, head, open ? (lk ? lockedPanel(s, lk) : editor(s)) : null);
   }

@@ -17,6 +17,11 @@ export function skillGains(points, spec) {
   const a = points[0], b = points[points.length - 1];
   return spec.criteria.filter((k) => a.scores[k] != null && b.scores[k] != null).map((k) => ({ skill: k, from: Number(a.scores[k]), to: Number(b.scores[k]) }));
 }
+// The sentence on top of a student's report: how far the total went up since the first test, or the latest score.
+export function progressHeadline(points, spec) {
+  const a = points[0], b = points[points.length - 1], up = points.length > 1 ? +(b.total - a.total).toFixed(1) : 0;
+  return up > 0 ? `Up ${up} ${spec.ielts ? "band" : "point"}${up === 1 ? "" : "s"} since ${a.no === 0 ? "the entrance test" : a.kind}` : `Latest test: ${spec.ielts ? `band ${b.total}` : `${b.total}/${spec.totalMax}`}`;
+}
 // Level lines inside the y range.
 export function levelLines(spec, lo, hi) {
   return Object.values(RUBRICS).filter((r) => r.scale === spec.scale && r.min > lo && r.min < hi).map((r) => ({ value: r.min, level: r.level }));

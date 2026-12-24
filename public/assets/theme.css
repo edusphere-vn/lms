@@ -1528,3 +1528,25 @@ div.rep-head { cursor: pointer; }
   .hw-head { grid-template-areas: none; } .hw-head .pill { justify-self: end; } .hw-head .chev { display: none; }
 }
 @supports (height: 100dvh) { .app-shell { min-height: 100dvh; } }
+
+/* Free times in the make-up and move forms, holiday form, leave requests */
+.free-times { display: grid; gap: 10px; max-height: 300px; overflow-y: auto; }
+.free-times p { margin: 0 0 6px; }
+.holiday-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.holiday-form > input { flex: 1 1 100%; } .holiday-form label { display: flex; gap: 6px; align-items: center; margin: 0; }
+.leave-item { display: grid; gap: 6px; } .leave-item > [data-cover] { margin-left: 14px; }
+#leaveCard .action-item, #payQuestions .action-item { flex-wrap: wrap; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+/* The report on paper (report-print.js): hidden on screen, alone on the page when printed */
+.print-sheet { display: none; }
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body { background: #fff; }
+  body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; color: #000; font-size: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-sheet header { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 2px solid var(--accent-primary); }
+  .print-sheet h1 { font-size: 18px; margin: 0; } .print-sheet h2 { font-size: 14px; margin: 16px 0 6px; } .print-title { margin-left: auto; text-align: right; }
+  .print-info { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 16px; margin: 12px 0; } .print-info .k { display: block; color: #555; }
+  .print-sheet .wrap { overflow: visible; } .print-sheet table { width: 100%; } .print-sheet tr, .print-sheet .fv { break-inside: avoid; }
+}

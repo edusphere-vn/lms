@@ -2,6 +2,8 @@
 import { auth, db, onAuthStateChanged, collection, doc, getDoc, query, where } from "./firebase.js";
 import { renderSchedule, leaveSchedule } from "./schedule.js";
 import { renderPayroll } from "./payroll.js";
+import { renderQuality } from "./quality.js";
+import { loadPayQuestions } from "./pay-questions.js";
 import { renderSessions } from "./sessions-admin.js";
 import { renderDossiers, requestOpen } from "./dossiers-admin.js";
 import { renderDashboard } from "./dashboard-admin.js";
@@ -60,7 +62,8 @@ function start() {
         { key: "schedule", label: "Teacher schedules", icon: "table", refresh: true, onLeave: leaveSchedule, render: page(renderSchedule) },
         { key: "sessions", label: "Classes", title: "Classes & reports", icon: "check", tab: "Classes", refresh: true, render: page(renderSessions) },
         { key: "dossiers", label: "Student reports", title: "Student reports & tests", icon: "file", tab: "Reports", refresh: true, render: page(renderDossiers) },
-        { key: "payroll", label: "Payroll", title: "Teacher payroll", icon: "dollar", refresh: true, render: page(renderPayroll) } ] },
+        { key: "payroll", label: "Payroll", title: "Teacher payroll", icon: "dollar", refresh: true, render: page(renderPayroll) },
+        { key: "quality", label: "Teacher quality", icon: "chart", refresh: true, render: page(renderQuality) } ] },
       { label: "Lists", sub: true, items: [...["students", "teachers", "agencies", "courses"].map(entityPage), { key: "tuition", label: "Fees", icon: "card", tab: "Fees", refresh: true, render: page(renderTuition) }] },
       { label: "Content", sub: true, items: [entityPage("materials"), { key: "homework", label: "Homework", icon: "pen", title: "Homework question sets", refresh: true, render: homeworkPage }, entityPage("notices")] },
       { label: "Data", items: [{ key: "system", label: "Settings", title: "Settings, import & backup", icon: "db", refresh: true, render: page(renderSystem) }] },
@@ -69,5 +72,6 @@ function start() {
   loadCounts(shell);   // số lượng trên menu
   // Mỗi ngày một lần: nối thêm buổi học của ngày mới vào cửa sổ 14 ngày từ lưới lịch (chỉ ghi phần thay đổi).
   dailySync(db).then((r) => { if (r && changeCount(r)) toast(`Classes synced today: ${r.create.length} new, ${r.update.length} changed, ${r.remove.length} removed`); }).catch((e) => console.warn("dailySync", e));
+  loadPayQuestions(db, { status: "open" }).then((x) => shell.setBadge("payroll", x.length));
   docs(query(collection(db, "evaluations"), where("status", "==", "Submitted"))).then((x) => shell.setBadge("dossiers", x.length)).catch(() => {});   // số đánh giá chờ duyệt hiện trên menu
 }

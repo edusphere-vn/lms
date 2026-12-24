@@ -110,6 +110,12 @@ test("giao vien goi tinh lai RC: chi buoi cua minh, ghi so RC cho hoc vien", asy
     assert.deepEqual(patches.map((p) => p.id).sort(), ["A_d1", "A_d3"]);           // s2 (Cancelled) khong co so nen khong doi
     assert.equal(patches.find((p) => p.id === "A_d3").body.fields.rcSeq.integerValue, "2");
     assert.ok(patches[0].url.includes("updateMask.fieldPaths=rc"));
+    // the first save by the teacher is kept once, for "report on time"
+    const first = () => patches.filter((p) => p.url.includes("firstReportAt")).length;
+    assert.equal(first(), 0); docs.A_d3.fields.reportedAt = { integerValue: "1700000000000" };
+    await call("/api/sessions/recompute-rc", { sessionId: "A_d3" }, { token: idToken({ role: "admin" }) }); assert.equal(first(), 0);
+    await call("/api/sessions/recompute-rc", { sessionId: "A_d3" }, { token: t }); assert.equal(first(), 1);
+    docs.A_d3.fields.firstReportAt = { integerValue: "1700000000000" }; await call("/api/sessions/recompute-rc", { sessionId: "A_d3" }, { token: t }); assert.equal(first(), 1);
     assert.equal((await call("/api/sessions/recompute-rc", { sessionId: "B_d9" }, { token: t })).status, 403);   // buoi cua giao vien khac
     assert.equal((await call("/api/users/reset", { uid: "u", password: "12345678" }, { token: t })).status, 403);   // route admin van chan giao vien
   } finally { globalThis.fetch = prev; }

@@ -103,6 +103,37 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ---------- xin nghi ----------
+    // Giao vien xin nghi theo ngay (teacherId), hoc vien xin nghi mot buoi (sc + sessionId). Nguoi xin tao va rut lai khi chua duyet; chi admin duyet.
+    match /leave_requests/{id} {
+      function mine(d) {
+        return (isTeacher() && d.get('teacherId', '') == request.auth.token.teacherId)
+          || (isStudent() && d.get('sc', '') == request.auth.token.sc);
+      }
+      allow read: if isAdmin() || mine(resource.data);
+      allow create: if mine(request.resource.data) && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['teacherId', 'sc', 'sessionId', 'from', 'to', 'time', 'reason', 'status', 'createdAt'])
+        && !(request.resource.data.keys().hasAll(['teacherId', 'sc']))
+        && request.resource.data.from is string && request.resource.data.to is string
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 500;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (mine(resource.data) && resource.data.status == 'pending');
+    }
+
+    // ---------- cau hoi ve luong ----------
+    // Ma = <teacherId>_<ma buoi hoac thang>. Giao vien hoi (hoi lai thi ghi de, ve trang thai open), chi admin tra loi.
+    match /pay_questions/{id} {
+      function ask(d) {
+        return isTeacher() && d.teacherId == request.auth.token.teacherId && id == d.teacherId + '_' + d.ref && d.status == 'open'
+          && d.keys().hasOnly(['teacherId', 'ref', 'ym', 'text', 'status', 'createdAt'])
+          && d.text is string && d.text.size() > 0 && d.text.size() <= 500;
+      }
+      allow read: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.token.teacherId);
+      allow create: if ask(request.resource.data);
+      allow update: if isAdmin() || (resource.data.teacherId == request.auth.token.teacherId && ask(request.resource.data));
+      allow delete: if isAdmin();
+    }
+
     // ---------- buoi hoc (lich + attendance + daily report) ----------
     // Mot buoi co the co nhieu hoc vien (lop nhom): scs = danh sach SC, agencyIds = agency tuong ung.
     // Truong locked do Worker dat khi chot luong thang; khi do chi Admin SDK sua duoc.

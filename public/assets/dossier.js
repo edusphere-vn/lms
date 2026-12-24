@@ -11,6 +11,7 @@ import { evaluationForm, badge } from "./eval-form.js";
 import { h, dmy, dm, endTime, byTime, safeUrl } from "./dom.js";
 import { evaluationView } from "./eval-view.js";
 import { renderProgress } from "./perf-chart.js";
+import { printCycle } from "./report-print.js";
 import { missingParts } from "./report-rules.js";
 import { materialsOfSession, snapshotOnSave, itemsFor } from "./class-materials-core.js";
 import { materialLinks, openClassMaterials } from "./class-materials.js";
@@ -176,7 +177,11 @@ function run(root, ctx, scs, { focusId, head, onClose, closeLabel = "Close", onl
   }
   function rcTab(no) {
     const list = counted().filter((s) => rcOf(s, sc)?.no === no);
-    return h("div", {}, h("p", { class: "note" }, `RC${no}: ${list.length}/10 classes (Present and Absent count, Cancelled does not).`),
+    const ev = evOf(no), pdf = () => printCycle({ name: students[sc]?.fullName || sc, no, evaluation: ev, spec: spec(),
+      info: [["Student code", sc], ["Course", courseOf[sc]?.courseId || "—"], ["Teacher", [...new Set(list.map((s) => tname(s.teacherId)).filter(Boolean))].join(", ") || "—"], ["Dates", list.length ? `${dmy(list[0].date)} to ${dmy(list[list.length - 1].date)}` : "—"]],
+      classes: list.map((s) => ({ ...s, seq: rcOf(s, sc)?.seq, status: s.attendance[sc] })) });
+    return h("div", {}, h("div", { class: "spread" }, h("p", { class: "note" }, `RC${no}: ${list.length}/10 classes (Present and Absent count, Cancelled does not).`),
+      ev?.status === "Approved" ? h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-pdf": no, title: "Opens the print window. Choose Save as PDF.", onclick: pdf }, "Save as PDF") : null),
       list.length ? list.map(sessionCard) : h("p", { class: "note" }, "No classes in this cycle yet."), evalBlock(no));
   }
   function pendingTab() {

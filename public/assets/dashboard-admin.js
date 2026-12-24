@@ -7,6 +7,9 @@ import { docs, soft, loadConfig } from "./data.js";
 import { isDemo } from "./demo-core.js";
 import { isOngoing, isOverdueOngoing } from "./package-core.js";
 import { classPhase } from "./time-core.js";
+import { lowPackagesCard } from "./low-packages.js";
+import { leaveCard } from "./leave-admin.js";
+import { watchCard } from "./watch-view.js";
 import { approvalQueue } from "./approvals.js";
 import { requestOpen } from "./dossiers-admin.js";
 import { requestClasses } from "./sessions-admin.js";
@@ -15,12 +18,12 @@ import { h, dm, iso, dateOf, addDays, todayIso, pill, plural, kpi, byTime, endTi
 
 const active = (x) => (x.status || "Active") === "Active";
 
-export async function renderDashboard(main, { db, alive, go, setBadge }) {
-  const today = todayIso(), first = `${today.slice(0, 7)}-01`, d = dateOf(first), last = iso(new Date(d.getFullYear(), d.getMonth() + 1, 0)), back60 = addDays(today, -60);
+export async function renderDashboard(main, { db, dlg, reload, alive, go, setBadge }) {
+  const today = todayIso(), first = `${today.slice(0, 7)}-01`, d = dateOf(first), last = iso(new Date(d.getFullYear(), d.getMonth() + 1, 0)), back60 = addDays(today, -60), since = back60 < first ? back60 : first;
   const all = (coll) => docs(collection(db, coll));
   // one read covers both the month and the last 60 days (cycles near their test)
   const [teacherRows, studentRows, enrollments, recent, evals, config] = await Promise.all([all("teachers"), all("students"), all("enrollments"),
-    docs(query(collection(db, "sessions"), where("date", ">=", back60 < first ? back60 : first), where("date", "<=", last))), soft(all("evaluations"), []), loadConfig(db)]);
+    docs(query(collection(db, "sessions"), where("date", ">=", since), where("date", "<=", last))), soft(all("evaluations"), []), loadConfig(db)]);
   if (!alive()) return;
   const teachers = Object.fromEntries(teacherRows.map((t) => [t.id, t.name || t.id])), students = Object.fromEntries(studentRows.map((s) => [s.id, s.fullName || s.id]));
   const month = recent.filter((s) => s.date >= first), todays = month.filter((s) => s.date === today).sort(byTime), from = rulesFrom(config);
@@ -50,6 +53,7 @@ export async function renderDashboard(main, { db, alive, go, setBadge }) {
   const row = (s) => { const phase = classPhase(s), st = sessionStatus(s);
     return h("tr", { class: phase === "now" ? "row-now" : "" }, h("td", { class: "mono" }, s.time ? `${s.time}–${endTime(s.time, s.minutes || 25)}` : "—"), h("td", {}, (s.scs || []).map((sc, i) => [i ? ", " : "", name(sc)])), h("td", {}, teachers[s.teacherId] || s.teacherId || ""),
       h("td", {}, !st && phase === "now" ? pill("On now", "blue") : !st && phase === "next" ? pill("Later today", "slate") : pill(...attendancePill(st)))); };
+  const enrolledRows = studentRows.filter((s) => active(s) && !isDemo(s)), shared = { db, dlg, alive, teachers: teacherRows, students: enrolledRows, enrollments, recent, today, open: openStudent };
   main.replaceChildren(
     h("div", { class: "kpi-strip", id: "dashStats" },
       kpi("Classes today", todays.length, `${plural(month.length, "class", "classes")} this month`, { onclick: () => openClasses("", { from: today, to: today }) }),
@@ -57,8 +61,10 @@ export async function renderDashboard(main, { db, alive, go, setBadge }) {
       kpi("Tests to approve", waiting.length, `${plural(done10.length, "finished cycle")} without a test`, { tone: waiting.length ? "warn" : "", onclick: () => go("dossiers") }),
       kpi("Active teachers", teacherRows.filter(active).length, `Pay period ends ${dm(last)}`, { onclick: () => go("payroll") })),
     h("div", { class: "overview-split" },
+      h("div", { class: "stack" }, leaveCard({ db, dlg, alive, teachers: teacherRows, names: students, today, onCount: (n) => setBadge("dashboard", n) }),
       h("section", { class: "card" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, "To do first"), pill(plural(todo.length, "item"), "slate")),
         h("div", { class: "card-body action-list", id: "overviewTodoList" }, todo.length ? todo : h("p", { class: "note" }, "Nothing waiting. Every past class is marked and every cycle has its test."))),
+      lowPackagesCard({ ...shared, since, reload }), watchCard({ ...shared, evaluations: evals })),
       h("div", { class: "stack" }, queue,
       h("section", { class: "card" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, "Classes today"), h("span", { class: "note" }, "Vietnam time")),
       todays.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Time", "Student", "Teacher", "Status"].map((t) => h("th", {}, t)))), h("tbody", {}, todays.map(row)))) : h("div", { class: "card-body note" }, "No classes today.")))));

@@ -568,3 +568,70 @@ test("demo-core: extend adds a package and can end the old one", () => {
   assert.equal(DM2.nextStart({ endDate: "2026-12-31" }, "2026-12-23"), "2027-01-01"); assert.equal(DM2.nextStart({ endDate: "2026-12-01" }, "2026-12-23"), "2026-12-23"); assert.equal(DM2.nextStart(null, "2026-12-23"), "2026-12-23");
   assert.match(DM2.validateEnroll({ courseId: "c", teacherId: "t", startDate: "2026-12-24", endDate: "2026-12-01" }), /before the start/);
 });
+
+// ---- package left, holidays, free times, leave, students to watch, teacher quality ----
+import * as PKU from "../public/assets/package-core.js";
+import * as HD from "../public/assets/holiday-core.js";
+import { freeTimes } from "../public/assets/free-core.js";
+import * as LV from "../public/assets/leave-core.js";
+import { watchReasons } from "../public/assets/watch-core.js";
+import { teacherQuality } from "../public/assets/quality-core.js";
+import { evalSpec as specOf } from "../public/assets/eval-core.js";
+const cls = (id, date, st, extra = {}) => ({ id, date, time: "19:00", minutes: 25, teacherId: "T1", scs: ["A"], attendance: st ? { A: st } : {}, ...extra });
+
+test("classes left: only the running package counts, not the classes of an older one", () => {
+  const packs = [{ sc: "A", startDate: "2026-01-01", sessions: 20, status: "End" }, { sc: "A", startDate: "2026-06-01", sessions: 10, status: "OnGoing" }];
+  const old = Array.from({ length: 20 }, (_, i) => cls("o" + i, `2026-02-${String(i + 1).padStart(2, "0")}`, "Present"));
+  const now = [cls("n1", "2026-06-01", "Present"), cls("n2", "2026-06-02", "Absent"), cls("n3", "2026-06-03", "Cancelled"), cls("n4", "2026-06-04", ""), cls("n5", "2026-06-05", "Present", { kind: "demo" })];
+  assert.deepEqual(PKU.packageUse(packs, [...old, ...now], "A"), { used: 2, total: 10, left: 8 });
+  assert.equal(PKU.packageUse([{ sc: "A", startDate: "2026-06-01" }], now, "A"), null);
+});
+test("holidays: no classes from the grid, classes already made are removed, hand-booked ones stay", () => {
+  const list = [{ from: "2026-12-01", to: "2026-12-02", name: "Tet" }], args = { schedules: { T1: { "0_1900": { t: "Anna" }, "1_1900": { t: "Anna" }, "3_1900": { t: "Anna" } } }, students: [{ sc: "A", fullName: "Anna" }], from: "2026-11-30", to: "2026-12-06" };
+  const all = SG.generateSessions(args).sessions, planned = SG.generateSessions({ ...args, holidays: list }).sessions;
+  assert.deepEqual(all.map((s) => s.data.date), ["2026-11-30", "2026-12-01", "2026-12-03"]); assert.deepEqual(planned.map((s) => s.data.date), ["2026-11-30", "2026-12-03"]);
+  const existing = [...all.map((s) => ({ id: s.id, ...s.data })), cls("mk", "2026-12-02", "", { source: "makeup" })];
+  assert.deepEqual(SG.diffSessions({ planned, existing, today: "2026-11-30" }).remove, ["A_2026-12-01"]);
+  assert.match(HD.validateHoliday({ from: "2026-12-02", to: "2026-12-05", name: "X" }, list, "2026-11-30"), /overlap/);
+  assert.equal(HD.validateHoliday({ from: "2026-12-03", to: "2026-12-05", name: "X" }, list, "2026-11-30"), "");
+  assert.match(HD.validateHoliday({ from: "2026-12-03", to: "2027-03-05", name: "X" }, list, "2026-11-30"), /at most/);
+});
+test("free times: grid, booked classes, shift, leave and the student's own classes", () => {
+  const base = { date: "2026-12-07", minutes: 50, scs: ["A"], names: ["Anna"], now: { date: "2026-12-01", time: "10:00" }, day: [], teachers: [{ id: "T1", name: "Al", shift: "evening" }, { id: "T2", name: "Bea" }, { id: "T3", status: "Inactive" }],
+    schedules: { T1: { "0_1900": { t: "Bao" }, "0_2000": { t: "", k: "na" }, "0_2130": { t: "Anna" } }, T2: {} } };   // 07/12/2026 is a Monday
+  const f = freeTimes(base);
+  assert.deepEqual(f.T1, ["17:00", "17:30", "18:00", "20:30", "22:00", "22:30", "23:00"]); assert.equal(f.T3, undefined);
+  assert.ok(f.T2.includes("06:00") && !f.T2.includes("21:00") && !f.T2.includes("21:30") && f.T2.includes("22:00"), "Anna's own class blocks every teacher");
+  assert.equal(freeTimes({ ...base, leaves: [{ teacherId: "T2", from: "2026-12-06", to: "2026-12-08" }] }).T2, undefined);
+  // moving Anna's 21:30 class: that time opens again, for a substitute and for the teacher
+  const own = { id: "x", date: "2026-12-07", time: "21:30", minutes: 25, teacherId: "T1", scs: ["A"], attendance: {} }, m = freeTimes({ ...base, minutes: 25, day: [own], exceptId: "x" });
+  assert.ok(m.T2.includes("21:30") && m.T1.includes("21:30"));
+  assert.ok(!freeTimes({ ...base, minutes: 25, day: [own] }).T2.includes("21:30"));
+  assert.ok(!freeTimes({ ...base, minutes: 25, day: [{ id: "b", time: "08:00", minutes: 50, teacherId: "T2", scs: ["B"], attendance: {} }] }).T2.includes("08:30"));
+  assert.deepEqual(freeTimes({ ...base, now: { date: "2026-12-07", time: "22:30" } }).T1, ["23:00"]); assert.deepEqual(freeTimes({ ...base, now: { date: "2026-12-08", time: "00:00" } }), {});
+});
+test("leave: checks and the classes to cover", () => {
+  const ok = { from: "2026-12-10", to: "2026-12-11", reason: "Family" };
+  assert.equal(LV.validateLeave(ok, [], "2026-12-01"), ""); assert.match(LV.validateLeave({ ...ok, reason: " " }, [], "2026-12-01"), /reason/); assert.match(LV.validateLeave(ok, [], "2026-12-12"), /later/);
+  assert.match(LV.validateLeave(ok, [{ ...ok, status: "approved" }], "2026-12-01"), /already/); assert.equal(LV.validateLeave(ok, [{ ...ok, status: "declined" }], "2026-12-01"), "");
+  const list = [cls("a", "2026-12-10", ""), cls("b", "2026-12-10", "Cancelled"), cls("c", "2026-12-12", ""), cls("d", "2026-12-11", "", { teacherId: "T2" })];
+  assert.deepEqual(LV.classesToCover({ teacherId: "T1", ...ok }, list).map((s) => s.id), ["a"]);
+});
+test("students to watch: absences, lower score, homework", () => {
+  const day = (i) => `2026-12-${String(i).padStart(2, "0")}`, spec = specOf("ESL_SP"), base = { sc: "A", evaluations: [], handedIn: new Set(), spec, today: "2026-12-20" };
+  const list = [1, 2, 3, 4].map((i) => cls("s" + i, day(i), i < 4 ? "Absent" : "Present"));
+  assert.deepEqual(watchReasons({ ...base, sessions: list }).map((r) => r.kind), ["absent"]); assert.deepEqual(watchReasons({ ...base, sessions: list.slice(1) }), []);
+  const ev = (rcNo, total, date, status = "Approved") => ({ sc: "A", rcNo, total, date, status, scores: {} });
+  assert.deepEqual(watchReasons({ ...base, sessions: [], evaluations: [ev(1, 70, "2026-10-01"), ev(2, 60, "2026-12-01")] }).map((r) => r.text), ["Exam 2: 60, down from 70"]);
+  for (const evs of [[ev(1, 70, "2026-10-01"), ev(2, 68, "2026-12-01")], [ev(1, 70, "2026-01-01"), ev(2, 60, "2026-02-01")], [ev(1, 70, "2026-10-01"), ev(2, 60, "2026-12-01", "Submitted")], [ev(1, 60, "2026-12-01")]]) assert.deepEqual(watchReasons({ ...base, sessions: [], evaluations: evs }), []);
+  const hw = [5, 6].map((i) => cls("h" + i, day(i), "Present", { hw: { due: day(i + 2) } }));
+  assert.deepEqual(watchReasons({ ...base, sessions: hw }).map((r) => r.kind), ["homework"]); assert.deepEqual(watchReasons({ ...base, sessions: hw, handedIn: new Set(["h5_A"]) }), []);
+});
+test("teacher quality: on time, late, missing, substitute, renewed", () => {
+  const full = { topic: "t", lesson: "l", feedback: "f", proof: { key: "k" } }, at = (s) => Date.parse(s + ":00+07:00");
+  const sessions = [cls("a", "2026-12-15", "Present", { ...full, firstReportAt: at("2026-12-16T19:00"), reportedAt: at("2026-12-20T10:00") }), cls("b", "2026-12-16", "Present", { ...full, reportedAt: at("2026-12-18T10:00") }),
+    cls("c", "2026-12-17", ""), cls("d", "2026-12-20", ""), cls("e", "2026-12-18", "Cancelled"), cls("f", "2026-12-18", "Present", { ...full, teacherId: "T2", movedFrom: { teacherId: "T1" }, reportedAt: at("2026-12-18T20:00") })];
+  const enrollments = [{ sc: "A", teacherId: "T1", startDate: "2026-09-01", endDate: "2026-12-10" }, { sc: "A", teacherId: "T1", startDate: "2026-12-11" }, { sc: "B", teacherId: "T1", startDate: "2026-09-01", endDate: "2026-12-05" }, { sc: "C", teacherId: "T1", startDate: "2026-09-01", endDate: "2026-12-30" }];
+  const [t1, t2] = teacherQuality({ teachers: [{ id: "T1", name: "Al" }, { id: "T2", name: "Bea" }], sessions, enrollments, ym: "2026-12", today: "2026-12-20", rulesFrom: "2026-12-14", now: at("2026-12-20T21:00") });
+  assert.deepEqual([t1.taught, t1.onTime, t1.late, t1.missing, t1.cancelled, t1.handedOver, t1.onTimePct, t1.ended, t1.renewed], [2, 1, 1, 1, 1, 1, 33, 2, 1]); assert.equal(t2.onTimePct, 100);
+});

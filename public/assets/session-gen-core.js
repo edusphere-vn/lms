@@ -1,4 +1,5 @@
 // Tao buoi hoc cu the (co ngay) tu luoi lich tuan lap lai. Khong dung DOM, kiem thu bang node.
+import { holidayOn } from "./holiday-core.js";
 import { normName, splitNames, parseKey, rowTime } from "./grid-core.js";
 
 export const MINUTES_PER_CELL = 25;   // 1 o tren luoi = 1 khung 25 phut (2 o lien tiep = buoi 50 phut)
@@ -24,11 +25,12 @@ export function runsOf(cells) {
   }
   return out;
 }
+// holidays: ngay nghi cua trung tam (holiday-core.js), khong tao buoi trong nhung ngay do.
 // schedules: {teacherId: cells}; students: [{sc, fullName, agencyId, stage}] (stage "demo": buoi chi gom hoc vien demo duoc danh dau kind "demo"); existing: Set(id) cua buoi da co trong khoang ngay.
-export function generateSessions({ schedules, students, from, to, existing = new Set() }) {
+export function generateSessions({ schedules, students, from, to, existing = new Set(), holidays = [] }) {
   const byName = new Map();
   for (const s of students) { const k = normName(s.fullName); if (k) (byName.get(k) || byName.set(k, []).get(k)).push(s); }
-  const days = [...dateRange(from, to)], sessions = [], unresolved = new Map(), usedIds = new Set(); let skippedExisting = 0;
+  const days = [...dateRange(from, to)].filter((d) => !holidayOn(holidays, d.iso)), sessions = [], unresolved = new Map(), usedIds = new Set(); let skippedExisting = 0;
   // thứ tự giáo viên cố định (theo mã) để id buổi học luôn giống nhau dù đồng bộ toàn bộ hay một giáo viên
   for (const [teacherId, cells] of Object.entries(schedules).sort(([a], [b]) => a.localeCompare(b))) {
     const runs = runsOf(cells);

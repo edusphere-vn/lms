@@ -4,6 +4,7 @@
 // (3) bấm tay trong hộp thoại "Sync classes from the grid". Cửa sổ mặc định: hôm nay + 13 ngày.
 import { collection, getDocs, getDoc, doc, query, where, setDoc } from "./firebase.js";
 import { rowsOf, writeInBatches } from "./data.js";
+import { holidaysOf } from "./holiday-core.js";
 import { generateSessions, diffSessions } from "./session-gen-core.js";
 import { todayIso, addDays } from "./dom.js";
 
@@ -21,11 +22,11 @@ async function existingSessions(db, { from, to, teacherId }) {
 
 // Tính kế hoạch đồng bộ. schedules/students truyền vào nếu trang đã có sẵn (đỡ lượt đọc), không thì tự đọc.
 export async function planSync(db, { from, to, teacherId = null, schedules = null, students = null, today = todayIso() }) {
-  const [sch, stu, existing] = await Promise.all([
+  const [sch, stu, existing, off] = await Promise.all([
     schedules ? schedules : getDocs(collection(db, "schedule")).then((x) => Object.fromEntries(x.docs.map((d) => [d.id, d.data().cells || {}]))),
     students ? students : getDocs(collection(db, "students")).then((x) => rowsOf(x, "sc")),
-    existingSessions(db, { from, to, teacherId })]);
-  const gen = generateSessions({ schedules: sch, students: stu, from, to });   // sinh từ TẤT CẢ lưới để id buổi giống hệt khi đồng bộ toàn bộ
+    existingSessions(db, { from, to, teacherId }), getDoc(doc(db, "config", "holidays"))]);
+  const gen = generateSessions({ schedules: sch, students: stu, from, to, holidays: holidaysOf({ holidays: off.data() }) });   // sinh từ TẤT CẢ lưới để id buổi giống hệt khi đồng bộ toàn bộ
   const planned = teacherId ? gen.sessions.filter((p) => p.data.teacherId === teacherId) : gen.sessions;
   const diff = diffSessions({ planned, existing, today, teacherIds: teacherId ? new Set([teacherId]) : null });
   if (diff.create.length) {   // id mới có thể đã thuộc một buổi nằm ngoài phần vừa đọc (giáo viên khác, hoặc buổi đã dời sang ngày khác): không ghi đè

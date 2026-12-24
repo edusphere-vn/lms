@@ -346,7 +346,7 @@ await ctx2.route("https://edusphere-lms-api.eduspherevn.workers.dev/**", async (
 });
 await tp.goto(`http://localhost:5173/app.html?week=${MON}`); await tp.waitForSelector(".rep-row", { timeout: 8000 }).catch(async () => { console.log("TEACHER FAIL:", (await tp.textContent("body")).slice(0, 800), terrors.join(" | ")); await tp.screenshot({ path: "/tmp/shots/teacher-fail.png" }); process.exit(2); });
 const row1 = `.rep-row[data-id="${S1}"]`, row2 = `.rep-row[data-id="${S2}"]`;
-ok((await tp.textContent("#weekLabel")).includes(`${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(MON.slice(5, 7)) - 1]} ${Number(MON.slice(8))}`) && (await tp.textContent(row1)).includes("Pham Thanh Thuy B") && (await tp.textContent(row1)).includes("08:00–08:50"), "giao vien thay buoi cua minh: " + await tp.textContent("#weekLabel") + " | " + await tp.textContent("#weeklyReports"));
+ok((await tp.textContent("#weekLabel")).includes(`${MON.slice(8)}/${MON.slice(5, 7)} – `) && (await tp.textContent(row1)).includes("Pham Thanh Thuy B") && (await tp.textContent(row1)).includes("08:00–08:50"), "giao vien thay buoi cua minh: " + await tp.textContent("#weekLabel") + " | " + await tp.textContent("#weeklyReports"));
 ok((await tp.locator(".rep-row").count()) === 2, "chi thay buoi cua minh trong tuan");
 // Report order: Tuesday stays locked until Monday's report is complete
 ok((await tp.getAttribute(row2, "data-state")) === "locked", "bao cao buoi sau bi khoa khi buoi truoc chua xong");

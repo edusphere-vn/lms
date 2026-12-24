@@ -13,6 +13,8 @@ export function addMinutes(t, min) {
   const m = (Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + min + 1440) % 1440;
   return `${p2(Math.floor(m / 60))}:${p2(m % 60)}`;
 }
+// Minutes until a class starts (negative once it has started); null without a time.
+export const minutesTo = (s, now = Date.now()) => (s.time ? Math.ceil((Date.parse(`${s.date}T${s.time}:00Z`) - VN_OFFSET - now) / 60e3) : null);
 // Where a class is right now: "past", "now" or "next". A class without a time counts for its whole day.
 export function classPhase(s, now = Date.now()) {
   const n = vnNow(now);

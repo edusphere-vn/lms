@@ -543,6 +543,7 @@ test("time-core: Vietnam date and time, whatever the clock zone of the computer"
   assert.equal(TC.addMinutes("23:40", 50), "00:30"); assert.equal(TC.addMinutes("00:10", -60), "23:10");
   const cls = { date: "2026-12-23", time: "09:00", minutes: 50 }, at = (h, m) => Date.UTC(2026, 11, 23, h - 7, m);
   assert.equal(TC.classPhase(cls, at(8, 59)), "next"); assert.equal(TC.classPhase(cls, at(9, 0)), "now"); assert.equal(TC.classPhase(cls, at(9, 49)), "now"); assert.equal(TC.classPhase(cls, at(9, 50)), "past");
+  assert.equal(TC.minutesTo(cls, at(8, 40)), 20); assert.equal(TC.minutesTo(cls, at(9, 5)), -5); assert.equal(TC.minutesTo({ date: "2026-12-23" }), null);
   assert.equal(TC.classPhase({ date: "2026-12-22" }, at(9, 0)), "past"); assert.equal(TC.classPhase({ date: "2026-12-23" }, at(9, 0)), "now");
 });
 test("report-rules: a report opens at the Vietnam start time, not at the teacher's local time", () => {

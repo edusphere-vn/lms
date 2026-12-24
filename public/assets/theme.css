@@ -1528,3 +1528,17 @@ div.rep-head { cursor: pointer; }
   .hw-head { grid-template-areas: none; } .hw-head .pill { justify-self: end; } .hw-head .chev { display: none; }
 }
 @supports (height: 100dvh) { .app-shell { min-height: 100dvh; } }
+
+/* What the orange ticks mean, the Undo in a message, and the teacher's next class */
+.absent-note { color: var(--amber); }
+.toast-undo { margin-left: 6px; padding: 4px 10px; min-height: 28px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 6px; background: none; color: #FFF; font: inherit; font-weight: 600; cursor: pointer; }
+.toast-undo:hover { background: rgba(255, 255, 255, .14); }
+#nextClass { margin-bottom: 14px; } #nextClass .grow { flex: 1 1 260px; }
+.last-class { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--accent-border); max-width: 70ch; }
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* Classes > Photos: the class photos of the list on one screen */
+.photo-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.photo-wall figure { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); overflow: hidden; }
+.photo-wall figcaption { display: grid; justify-items: start; gap: 4px; padding: 8px 10px 10px; } .photo-wall figcaption > * { max-width: 100%; }
+.proof-thumb.wall { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 0; border-radius: 0; }
+@media (max-width: 640px) { .photo-wall { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }

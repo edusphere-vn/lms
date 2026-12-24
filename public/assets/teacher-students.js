@@ -1,7 +1,7 @@
 // Teacher "My students" (one card per student with the cycle, weekly times and shortcuts) and the student report page.
 import { slotsForName } from "./grid-core.js";
 import { mountDossier } from "./dossier.js";
-import { h, dm, pill, initials, norm, safeUrl, cycleStrip, plural } from "./dom.js";
+import { h, dm, pill, initials, norm, safeUrl, cycleStrip, absentNote, plural } from "./dom.js";
 import { icon } from "./icons.js";
 
 const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -15,7 +15,7 @@ export function studentsPage(t, el) {
     return h("div", { class: "stu-card", "data-sc": sc },
       h("div", { class: "stu-card-top" }, h("span", { class: "stu-initials" }, initials(nameOf(sc))),
         h("div", { class: "grow" }, h("button", { type: "button", class: "name-link", "data-open": sc, onclick: open }, nameOf(sc)), h("div", { class: "note ellipsis" }, [sc, courseOf[sc]?.courseId].filter(Boolean).join(", ")))),
-      h("div", {}, h("div", { class: "spread small" }, h("span", {}, r ? `Cycle RC${r.no}` : "No counted classes yet"), h("span", { class: "mono" }, `${r?.seq || 0}/10`)), cycleStrip(r?.seq, r?.marks, { no: r?.no }),
+      h("div", {}, h("div", { class: "spread small" }, h("span", {}, r ? `Cycle RC${r.no}` : "No counted classes yet"), h("span", { class: "mono" }, `${r?.seq || 0}/10`, absentNote(r?.marks))), cycleStrip(r?.seq, r?.marks, { no: r?.no }),
         h("div", { class: "note spread" }, due ? h("span", { class: "warn" }, `Test due for RC${due.no}`) : h("span", {}, plural(rc.taught[sc] || 0, "class", "classes") + " taught"), last ? h("span", {}, `Last ${dm(last.date)}`) : null)),
       h("div", { class: "note mono" }, slots.length ? slots.map((x) => `${DAY[x.day] || x.day} ${x.from}`).join(", ") : "No weekly time on the schedule"),
       h("div", { class: "stu-card-actions" },

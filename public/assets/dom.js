@@ -17,14 +17,13 @@ export const mondayOf = (d) => { const x = new Date(d.getFullYear(), d.getMonth(
 export const addDays = (s, n) => { const d = dateOf(s); d.setDate(d.getDate() + n); return iso(d); };
 export const thisMonday = () => mondayOf(dateOf(todayIso()));
 export const vnd = (n) => `${Math.round(Number(n) || 0).toLocaleString("en-US")} ₫`;
-const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// "Mon" for "2026-12-14"; "Dec 14" for "2026-12-14"
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// "Mon" for "2026-12-14"
 export const dayName = (s) => (s ? DAY[new Date(s + "T00:00:00").getDay()] : "");
 // "1 student", "3 students"
 export const plural = (n, one, many = one + "s") => `${n} ${Number(n) === 1 ? one : many}`;
-export const shortDate = (s) => (s ? `${MON[Number(s.slice(5, 7)) - 1]} ${Number(s.slice(8, 10))}` : "");
-// "Dec 21 – Dec 27, 2026" for a Monday
-export const weekLabel = (mon) => { const a = iso(mon), b = addDays(a, 6); return `${shortDate(a)} – ${shortDate(b)}, ${b.slice(0, 4)}`; };
+// "21/12 – 27/12/2026" for a Monday
+export const weekLabel = (mon) => { const a = iso(mon); return `${dm(a)} – ${dmy(addDays(a, 6))}`; };
 export const norm = (x) => String(x ?? "").toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[̀-ͯ]/g, "");
 export const initials = (name) => { const p = String(name || "?").trim().split(/\s+/); return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase() || "?"; };
 export const endTime = addMinutes;   // giờ kết thúc = giờ bắt đầu + số phút
@@ -34,8 +33,11 @@ export const pill = (text, kind = "slate", extra = "") => h("span", { class: `pi
 // One number in the strip at the top of a page. onclick makes the whole tile a button that opens the place behind the number.
 export const kpi = (label, value, sub, { tone = "", onclick = null, ...attrs } = {}) => h(onclick ? "button" : "div", { class: `kpi-card ${tone && "kpi-" + tone}`.trim(), type: onclick ? "button" : null, onclick, ...attrs },
   h("span", { class: "kpi-label" }, label), h("span", { class: "kpi-value mono" }, value), h("span", { class: "kpi-sub" }, sub));
+const absences = (marks) => marks.filter((m) => m === "Absent").length;
+// Says what the orange ticks of a cycle strip mean, right behind its "RC1, 3/10".
+export const absentNote = (marks = []) => (absences(marks) ? h("span", { class: "absent-note" }, `, ${absences(marks)} absent`) : null);
 // The 10-class cycle, one tick per class: the shape everyone at the centre counts in. marks[i] = "Present" | "Absent" of class i+1.
-export const cycleStrip = (seq = 0, marks = [], { no = null } = {}) => h("span", { class: "cycle" + (seq >= 10 ? " full" : ""), role: "img", "aria-label": `${no ? `Cycle ${no}: ` : ""}${seq} of 10 classes` },
+export const cycleStrip = (seq = 0, marks = [], { no = null } = {}) => h("span", { class: "cycle" + (seq >= 10 ? " full" : ""), role: "img", "aria-label": `${no ? `Cycle ${no}: ` : ""}${seq} of 10 classes${absences(marks) ? `, ${absences(marks)} absent` : ""}` },
   Array.from({ length: 10 }, (_, i) => h("i", { class: i < seq ? (marks[i] === "Absent" ? "absent" : "on") : "" })));
 // A dialog element that is created once and reused.
 export function dialogEl(id, cls) {
@@ -55,10 +57,11 @@ export function formDialog(dlg, { title, intro, fields, submitText, onSubmit, er
   });
   dlg.setAttribute("aria-label", title); dlg.replaceChildren(form); dlg.showModal();
 }
-export function toast(msg) {
+// undo: a function; the message then carries an Undo button and stays longer.
+export function toast(msg, { undo = null } = {}) {
   let box = document.getElementById("toastContainer");
   if (!box) { box = h("div", { id: "toastContainer", class: "toast-container", "aria-live": "polite" }); document.body.append(box); }
-  const t = h("div", { class: "toast-item" }, h("span", { class: "toast-dot" }), msg); box.append(t); setTimeout(() => t.remove(), 3500);
+  const t = h("div", { class: "toast-item" }, h("span", { class: "toast-dot" }), msg, undo ? h("button", { type: "button", class: "toast-undo", onclick: () => { t.remove(); undo(); } }, "Undo") : null); box.append(t); setTimeout(() => t.remove(), undo ? 8000 : 3500);
 }
 export function downloadText(name, text, mime = "text/csv;charset=utf-8") {
   const a = h("a", { href: URL.createObjectURL(new Blob(["﻿" + text], { type: mime })), download: name }); document.body.append(a); a.click(); a.remove();

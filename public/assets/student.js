@@ -11,6 +11,9 @@ import { renderStudentHomework, loadStudentSubs, studentTodo } from "./homework.
 import { buildReport } from "./report-core.js";
 import { rcOf } from "./dossier.js";
 import { paidOf, debtOf, statusOf, isOverdue, totalsOf, STATUS_TEXT, STATUS_PILL } from "./tuition-core.js";
+import { loadHolidays, holidayStrip } from "./holidays.js";
+import { LEAVE_STATUS } from "./leave-core.js";
+import { loadLeaves, leaveList, askStudentLeave } from "./leave.js";
 import { classPhase } from "./time-core.js";
 import { h, dmy, dm, dayName, vnd, pill, kpi, plural, byTime, toast, todayIso, safeUrl, initials, endTime, copyText, cycleStrip, absentNote } from "./dom.js";
 
@@ -28,6 +31,7 @@ export async function startStudent({ db, user, profile, root }) {
   const courseOf = latestEnrollment(enrollments);
   const ctx = { db, user, role: "student", students: { [sc]: { ...me, id: sc } }, sessions, courseOf, evaluations, teachers };
   const today = todayIso(), rep = buildReport({ sc, sessions, evaluations }), meet = safeUrl(me.meetLink), teacherList = Object.values(teachers).join(", ");
+  const [holidays, leaves] = await Promise.all([loadHolidays(db), loadLeaves(db, { sc })]);
   let shell = null;
   let homework = studentTodo(sessions, await soft(loadStudentSubs(db, sc), []), sc);   // homework this student still has to do
   // links the admin or the teacher set for this student's class (the same ones every new class shows)
@@ -59,10 +63,13 @@ export async function startStudent({ db, user, profile, root }) {
     const upcoming = sessions.filter((x) => classPhase(x) !== "past" && !["Present", "Absent", "Cancelled"].includes(x.attendance?.[sc])).sort(byTime), rows = upcoming.slice(0, 14);
     // giờ học hằng tuần suy ra từ các buổi sắp tới (học viên không đọc được lưới lịch của giáo viên)
     const weekly = [...new Set(upcoming.filter((x) => !x.makeupOf && x.kind !== "demo" && x.time).slice(0, 20).map((x) => `${dayName(x.date)} ${x.time}`))].slice(0, 6);
-    el.replaceChildren(...[nextCard(upcoming[0]), homework.length ? homeworkCard() : null, classMats.length ? classMatCard() : null,
+    const again = () => schedulePage(el), asked = leaveList({ db, list: leaves, onDone: again });
+    const leaveCell = (x) => { const r = leaves.find((l) => l.sessionId === x.id); return r ? pill(...LEAVE_STATUS[r.status]) : h("button", { type: "button", class: "btn btn-secondary btn-xs", "data-cant": x.id, onclick: () => askStudentLeave({ db, sc, session: x, list: leaves, onDone: again }) }, "Can't come"); };
+    el.replaceChildren(...[holidayStrip(holidays), nextCard(upcoming[0]), homework.length ? homeworkCard() : null, classMats.length ? classMatCard() : null,
       h("section", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, "Upcoming classes"), h("p", { class: "card-subtitle" }, weekly.length ? `Your weekly times: ${weekly.join(", ")}` : "Updates when the centre schedules classes")), pill(plural(upcoming.length, "class", "classes"), "slate")),
-        rows.length ? h("div", { class: "table-wrap", id: "upcoming" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Date and time", "Lesson", "Teacher", "Type"].map((x) => h("th", {}, x)))),
-          h("tbody", {}, rows.map((x) => h("tr", {}, h("td", {}, h("div", { class: "cell-main" }, `${dayName(x.date)} ${dmy(x.date)}`), h("div", { class: "cell-sub mono" }, timeOf(x))), h("td", {}, lessonOf(x)), h("td", {}, teachers[x.teacherId] || teacherList || "—"), h("td", {}, typeOf(x))))))) : h("div", { class: "card-body note" }, "No upcoming classes."))].filter(Boolean));
+        rows.length ? h("div", { class: "table-wrap", id: "upcoming" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Date and time", "Lesson", "Teacher", "Type", "Leave"].map((x) => h("th", {}, x)))),
+          h("tbody", {}, rows.map((x) => h("tr", {}, h("td", {}, h("div", { class: "cell-main" }, `${dayName(x.date)} ${dmy(x.date)}`), h("div", { class: "cell-sub mono" }, timeOf(x))), h("td", {}, lessonOf(x)), h("td", {}, teachers[x.teacherId] || teacherList || "—"), h("td", {}, typeOf(x)), h("td", {}, leaveCell(x))))))) : h("div", { class: "card-body note" }, "No upcoming classes.")),
+      asked.length ? h("section", { class: "card", id: "myLeave" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, "My leave requests")), h("div", { class: "card-body action-list" }, asked)) : null].filter(Boolean));
   }
 
   // ---- Học phí ----

@@ -6,12 +6,13 @@ import { collection, getDocs, doc, setDoc, query, where } from "./firebase.js";
 import { docs, rowsOf, soft, writeInBatches } from "./data.js";
 import { computePayroll, monthRange, payrollCsv } from "./payroll-core.js";
 import { rulesFrom, rulesApply, isComplete, MISSING_LABEL } from "./report-rules.js";
+import { loadPayQuestions, payQuestionsCard, lineLabel } from "./pay-questions.js";
 import { h, pill, toast, downloadText, plural, todayIso } from "./dom.js";
 
 const money = (n) => Math.round(n || 0).toLocaleString("en-US");
 const back = (ym, months) => { const [y, m] = ym.split("-").map(Number), d = new Date(y, m - 1 - months, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; };
 
-export async function renderPayroll(main, { db, alive = () => true }) {
+export async function renderPayroll(main, { db, dlg, setBadge = () => {}, alive = () => true }) {
   const today = todayIso(), start = Number(today.slice(8)) >= 25 ? today : back(today.slice(0, 7), 1);   // late in the month: this month; early: last month (the one to close)
   const ym = h("input", { type: "month", id: "payMonth", "aria-label": "Month", class: "input-control", value: start.slice(0, 7) });
   const go = h("button", { class: "btn btn-secondary", id: "payGo", type: "button" }, "Recalculate"), msg = h("div", { class: "msg", role: "status" }), out = h("div", {}), lockBadge = h("span", {}), acts = h("div", { class: "actions" }, go);
@@ -23,8 +24,8 @@ export async function renderPayroll(main, { db, alive = () => true }) {
     say("Calculating..."); const { from, to } = monthRange(ym.value), month = ym.value;
     try {
       // classes of the month, plus classes from the 3 months before (late reports that were not paid yet)
-      const [ss, ts, cs, al, stu] = await Promise.all([getDocs(query(collection(db, "sessions"), where("date", ">=", back(month, 3)), where("date", "<=", to))), getDocs(collection(db, "teachers")), getDocs(collection(db, "config")),
-        getDocs(query(collection(db, "allowances"), where("ym", "==", month))).catch(() => ({ docs: [] })), students || soft(docs(collection(db, "students")), [])]);
+      const [ss, ts, cs, al, stu, questions] = await Promise.all([getDocs(query(collection(db, "sessions"), where("date", ">=", back(month, 3)), where("date", "<=", to))), getDocs(collection(db, "teachers")), getDocs(collection(db, "config")),
+        getDocs(query(collection(db, "allowances"), where("ym", "==", month))).catch(() => ({ docs: [] })), students || soft(docs(collection(db, "students")), []), loadPayQuestions(db, { ym: month })]);
       if (!alive()) return;
       students = stu; const nameOf = (sc) => students.find((x) => x.id === sc)?.fullName || sc;
       const config = Object.fromEntries(cs.docs.map((d) => [d.id, d.data()])), rf = rulesFrom(config);
@@ -54,10 +55,12 @@ export async function renderPayroll(main, { db, alive = () => true }) {
       };
       const note = h("p", { class: "note pad" });
       const csv = h("button", { class: "btn btn-secondary", id: "payCsv", type: "button", onclick: () => downloadText(`payroll-${month}.csv`, payrollCsv(rows, month)) }, "Download CSV");
-      let armed = false;
+      let armed = false, asking = 0;
+      const asked = payQuestionsCard({ db, dlg, list: questions, teacherName: (id) => teachers.find((t) => t.id === id)?.name || id, lineText: (ref) => lineLabel(rows.flatMap((r) => r.lines).find((l) => l.id === ref), nameOf),
+        onCount: (n) => { asking = n; loadPayQuestions(db, { status: "open" }).then((x) => setBadge("payroll", x.length)); } });
       const lock = h("button", { class: "btn btn-primary", id: "payLock", type: "button", disabled: !open() }, open() ? "Close payroll" : "Payroll closed");
       lock.onclick = async () => {
-        if (!armed) { armed = true; lock.textContent = `Click again to close ${open()} classes`; setTimeout(() => { if (armed) { armed = false; lock.textContent = "Close payroll"; } }, 5000); return; }
+        if (!armed) { armed = true; lock.textContent = `Click again to close ${open()} classes${asking ? ` (${plural(asking, "question")} not answered)` : ""}`; setTimeout(() => { if (armed) { armed = false; lock.textContent = "Close payroll"; } }, 5000); return; }
         armed = false; lock.disabled = true; say("Closing...");
         try {
           // classes still waiting for a report stay open, so the teacher can finish them and be paid later
@@ -67,7 +70,7 @@ export async function renderPayroll(main, { db, alive = () => true }) {
         } catch (e) { say("Could not close: " + (e.code || e.message), "err"); lock.disabled = false; }
       };
       acts.replaceChildren(go, csv, lock);
-      out.replaceChildren(
+      out.replaceChildren(asked || "",
         h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h2", { class: "card-title" }, "Teacher pay"), h("div", { class: "card-desc" }, `${plural(rows.length, "teacher")}, ${plural(sessions.length, "class", "classes")}. Click a teacher to see each class.`)), grand),
           h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Teacher", "Present", "Absent (paid)", "Cancelled", "Waiting for report", "Class pay", "Bonus", "Total"].map((t, i) => h("th", { class: i === 7 ? "right" : "" }, t)))), tbody)), note));
       paint(); say("");

@@ -19,6 +19,8 @@ export async function recomputeRcRoute(env, b, claims) {
   for (const sc of scs) for (const d of await queryArrayContains(env, "sessions", "scs", sc)) all.set(d.id, d);
   const { updates } = recomputeRc([...all.values()], new Set(scs));
   for (const u of updates) await patchDoc(env, `sessions/${u.id}`, { rc: u.data.rc, rcNo: u.data.rcNo, rcSeq: u.data.rcSeq });
+  // reportedAt changes on every edit; the first save by the teacher is what "report on time" is measured with
+  if (claims.role === "teacher" && cur.reportedAt && !cur.firstReportAt) await patchDoc(env, `sessions/${cur.id}`, { firstReportAt: cur.reportedAt });
   const me = updates.find((u) => u.id === cur.id)?.data || { rc: cur.rc || {}, rcNo: cur.rcNo ?? null, rcSeq: cur.rcSeq ?? null };
   return { updated: updates.length, rc: me.rc, rcNo: me.rcNo, rcSeq: me.rcSeq };
 }

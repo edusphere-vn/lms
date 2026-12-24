@@ -5,6 +5,7 @@ import { CONFIG, COURSES, RUBRICS } from "./defaults.js";
 import { openImport } from "./import-students.js";
 import { renderReports } from "./reports-import.js";
 import { h } from "./dom.js";
+import { holidayCard } from "./holidays.js";
 import { rulesFrom } from "./report-rules.js";
 
 // Đơn giá lương mặc định toàn hệ thống (config/<khóa>.value). Đơn giá riêng của từng giáo viên (trang Giáo viên) thắng mức này, trừ lớp demo.
@@ -39,7 +40,7 @@ async function rulesCard(sysCard, run) {
 }
 
 // Every collection the LMS uses. The rules in Firebase are published by hand, so an old copy there blocks the newest ones.
-const COLLECTIONS = ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config", "materials", "notices", "rubrics", "hw_sets", "hw_public", "hw_subs"];
+const COLLECTIONS = ["teachers", "students", "agencies", "courses", "enrollments", "billing", "tuition", "allowances", "schedule", "sessions", "evaluations", "config", "materials", "notices", "rubrics", "hw_sets", "hw_public", "hw_subs", "leave_requests", "pay_questions"];
 const RULES_URL = "https://raw.githubusercontent.com/edusphere-vn/lms/main/firestore.rules", RULES_CONSOLE = "https://console.firebase.google.com/project/esvn-lms/firestore/rules";
 const denied = (e) => e.code === "permission-denied";
 async function accessCheck(btn, out) {
@@ -67,7 +68,7 @@ export async function renderSystem(main, c) {
       h("div", { class: "dropzone" }, h("div", { style: "font-weight:700;margin-bottom:4px" }, "Choose a .xlsx or .csv file"), h("div", { class: "note", style: "margin-bottom:10px" }, "Same columns as SL-Going: SC code, name, teacher, agency, package"),
         h("button", { class: "btn btn-secondary", id: "sysImportBtn", type: "button", onclick: () => openImport({ db, h, dlg, reload: render }) }, "Open student import"))),
     sysCard("Back up all data (JSON)", "Download a full copy of schedules, classes, cycles, pay and lists",
-      h("div", { class: "info-box" }, "Includes: ", h("b", {}, "Teachers, Students, Agencies, Packages, Fees, Schedule grids, All classes, Tests, Bonuses, Materials, Homework, News and Settings"), ". No passwords."),
+      h("div", { class: "info-box" }, "Includes: ", h("b", {}, "Teachers, Students, Agencies, Packages, Fees, Schedule grids, All classes, Tests, Bonuses, Materials, Homework, Leave requests, Pay questions, News and Settings"), ". No passwords."),
       h("button", { class: "btn btn-primary", id: "backupBtn", type: "button", style: "width:100%", onclick: run(async () => {
         const out = {}, skipped = [];
         for (const c of COLLECTIONS) try { out[c] = Object.fromEntries((await getDocs(collection(db, c))).docs.map((d) => [d.id, d.data()])); } catch (e) { if (!denied(e)) throw e; skipped.push(c); }
@@ -76,6 +77,7 @@ export async function renderSystem(main, c) {
       h("p", { class: "note" }, "Nightly backup to Google Sheets: see docs/HUONG_DAN_SAO_LUU.md.")),
     sysCard("Database access", "Checks that Firebase runs the current rules. Use it after an update, or when a page says permission-denied",
       h("button", { class: "btn btn-secondary", id: "accessCheck", type: "button", onclick: (e) => accessCheck(e.currentTarget, access) }, "Check access"), access),
+    await holidayCard(sysCard, run, { db }),
     await rulesCard(sysCard, run),
     await rateCard(sysCard, run),
     sysCard("Default settings", "10 classes per cycle, starter pay rates, courses, CEFR/IELTS tables",

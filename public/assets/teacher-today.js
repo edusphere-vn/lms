@@ -1,6 +1,7 @@
 // Teacher "Today": the next class with what was done last time, the classes of the day (join, then write the report), then reports that wait, then tests that are due.
 import { classPhase, addMinutes, minutesTo } from "./time-core.js";
 import { MISSING_LABEL } from "./report-rules.js";
+import { holidayStrip } from "./holidays.js";
 import { h, dm, dmy, dayName, byTime, pill, kpi, plural, safeUrl, cycleStrip, absentNote } from "./dom.js";
 
 const PHASE = { now: ["On now", "blue"], next: ["Later today", "slate"], past: ["Report to do", "amber"] };
@@ -50,7 +51,8 @@ export function todayPage(t, el) {
   const tests = [...rc.due.map((d) => testRow(d.sc, d.no, d.last, null, true)), ...rc.near.map((x) => testRow(x.sc, x.r.no, rc.latest[x.sc], x.r, false))];
   const card = (title, sub, body, attrs = {}) => h("section", { class: "card", ...attrs }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, title), sub ? h("p", { class: "card-subtitle" }, sub) : null)), body);
 
-  el.replaceChildren(nextCard() || "",
+  el.replaceChildren(
+    holidayStrip(t.holidays, today) || "", nextCard() || "",
     h("div", { class: "kpi-strip", id: "tStats" },
       kpi("Classes today", todays.length, todays.length ? `${done} of ${todays.length} reports done` : "Free day", { onclick: () => t.shell.show("schedule") }),
       kpi("Reports to write", waiting.length, waiting.length ? older.length ? `${older.length} from earlier days` : "All from today" : "All reports are done", { tone: waiting.length ? "warn" : "", onclick: () => (waiting.length ? t.openReport(waiting[0].id) : t.shell.show("report")) }),

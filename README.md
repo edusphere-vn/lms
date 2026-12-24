@@ -16,6 +16,7 @@ Firebase (Auth + Firestore, gói Spark), Cloudflare Pages/Worker, GitHub. Tên m
   - `admin.js` (khung admin), `admin-entities.js` (trang danh mục, tài khoản), `admin-system.js` (nhập dữ liệu, sao lưu, kiểm tra Firebase đang chạy đúng luật), `rc-admin.js` (học bù, chuyển lớp, chặn trùng giờ) và các trang `*-admin.js`; `approvals.js` là hàng chờ duyệt bài test dùng ở hai trang.
   - `dossier.js` báo cáo học viên dùng chung cho mọi vai trò; `eval-form.js` form chấm bài test cuối chu kỳ.
   - `app.js` chọn cổng theo vai trò; `teacher.js`, `student.js`, `agency.js` là ba cổng. Mỗi trang của giáo viên là một tệp `teacher-*.js`, dùng chung dữ liệu `t` do `teacher.js` tải.
+  - `holidays.js` ngày nghỉ, `free-times.js` giờ trống khi xếp học bù, `leave.js` và `leave-admin.js` xin nghỉ, `pay-questions.js` hỏi về lương, `low-packages.js` gói sắp hết, `watch-view.js` học viên cần chú ý, `quality.js` chất lượng giáo viên, `report-print.js` báo cáo PDF.
 - `firestore.rules` luật bảo mật theo vai trò (admin, teacher, student, agency).
 - `worker/` Cloudflare Worker: `index.js` (định tuyến, quyền theo vai trò), `google.js` (xác thực, Firestore REST), `users.js` (tài khoản), `sessions.js` (tính lại RC, AI viết nháp nhận xét). `rc-core.js` là bản sao của `public/assets/rc-core.js`, kiểm thử bắt buộc hai file giống nhau.
 - `scripts/` tạo admin đầu tiên và Apps Script xuất báo cáo cũ, sao lưu.

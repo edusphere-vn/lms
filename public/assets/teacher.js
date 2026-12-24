@@ -12,6 +12,9 @@ import { rcOf } from "./dossier.js";
 import { rulesFrom, rulesApply, missingParts, lockOf } from "./report-rules.js";
 import { openClassMaterials } from "./class-materials.js";
 import { renderTeacherHomework } from "./homework.js";
+import { holidaysOf } from "./holiday-core.js";
+import { loadLeaves } from "./leave.js";
+import { loadPayQuestions } from "./pay-questions.js";
 import { classPhase } from "./time-core.js";
 import { todayPage } from "./teacher-today.js";
 import { schedulePage } from "./teacher-schedule.js";
@@ -30,16 +33,16 @@ export async function startTeacher({ db, profile, root, user }) {
   const mine = (coll) => docs(query(collection(db, coll), where("teacherId", "==", tid)));
   const step = (name, p) => p.catch((e) => { throw Object.assign(new Error(`${name}: ${e.code || e.message} (teacher id ${tid})`), { code: e.code }); });
   const one = (coll) => soft(getDoc(doc(db, coll, tid)).then((d) => d.data()), null);
-  const [studentRows, sessions, schedule, teacherDoc, config, materials, enrolls, evals, allowances, notices, hwSets, courseRows, hwSubs] = await Promise.all([
+  const [studentRows, sessions, schedule, teacherDoc, config, materials, enrolls, evals, allowances, notices, hwSets, courseRows, hwSubs, leaves, payQuestions] = await Promise.all([
     step("students", docs(query(collection(db, "students"), where("teacherIds", "array-contains", tid)))), step("classes", mine("sessions")),
     // the rest is optional: an error leaves that part empty
     one("schedule"), one("teachers"), loadConfig(db), soft(docs(collection(db, "materials")), []), soft(mine("enrollments"), []), soft(mine("evaluations"), []), soft(mine("allowances"), []),
-    soft(loadNotices(db, user.uid, "teacher"), { list: [], read: {} }), soft(docs(collection(db, "hw_sets")), []), soft(docs(collection(db, "courses")), []), soft(mine("hw_subs"), [])]);
+    soft(loadNotices(db, user.uid, "teacher"), { list: [], read: {} }), soft(docs(collection(db, "hw_sets")), []), soft(docs(collection(db, "courses")), []), soft(mine("hw_subs"), []), loadLeaves(db, { teacherId: tid }), loadPayQuestions(db, { teacherId: tid })]);
 
   const me = { name: profile.displayName || tid, ...(teacherDoc || {}), id: tid }, from = rulesFrom(config);
   const students = Object.fromEntries(studentRows.map((s) => [s.id, s]));
   const t = {
-    db, user, tid, me, config, from, rates: ratesFor(config, me), cells: schedule?.cells || {}, students, sessions, evals, allowances, materials, hwSets,
+    db, user, tid, me, config, from, rates: ratesFor(config, me), cells: schedule?.cells || {}, students, sessions, evals, allowances, materials, hwSets, hwSubs, leaves, payQuestions, holidays: holidaysOf(config),
     courses: courseRows.map((c) => ({ id: c.id, name: c.name || c.id })), courseOf: latestEnrollment(enrolls),
     phOffset: Number(config.phil_offset_hours?.value ?? 1), shell: null,
     get today() { return todayIso(); },

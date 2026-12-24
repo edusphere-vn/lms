@@ -5,6 +5,7 @@ import { docs, namesOf, rowsOf, writeInBatches } from "./data.js";
 import { recomputeRc, pendingMakeups, makeupSession } from "./rc-core.js";
 import { findClash } from "./sessions-filter.js";
 import { MINUTE_OPTIONS } from "./demo-core.js";
+import { freeTimesBox } from "./free-times.js";
 import { h, dmy, dayName, plural, toast, formDialog } from "./dom.js";
 
 // Firestore lets a teacher read a student only when the teacher's id is on the student, so every new teacher is added there.
@@ -38,10 +39,11 @@ const picked = (teachers, select) => teachers.find((t) => t.id === select.value)
 // One make-up, straight from the cancelled class.
 export function openMakeup({ db, dlg, pending: p, name, teachers, onDone }) {
   const date = h("input", { type: "date", id: "mkDate", required: true }), time = h("input", { type: "time", id: "mkTime", step: 1800, value: p.time, required: true }), teacher = teacherPick(teachers, p.teacherId, { id: "mkTeacher" }), guard = clashGuard(db);
+  const free = freeTimesBox({ db, date, time, teacher, minutes: () => p.minutes, scs: [p.sc], name });
   formDialog(dlg, {
     title: `Book make-up: ${name}`, submitText: "Book make-up",
     intro: `For the class cancelled on ${dayName(p.date)} ${dmy(p.date)} ${p.time} (${p.minutes} min).`,
-    fields: [["Make-up date", date], ["Time (Vietnam time)", time], ["Teacher", teacher]],
+    fields: [["Make-up date", date], ["Time (Vietnam time)", time], ["Teacher", teacher], ["Free times", free.box]],
     onSubmit: async () => { const problem = await bookMakeup(db, p, { date: date.value, time: time.value, teacher: picked(teachers, teacher) }, guard); if (!problem) { toast("Make-up booked"); onDone(); } return problem; },
   });
 }
@@ -51,10 +53,12 @@ export function openMakeup({ db, dlg, pending: p, name, teachers, onDone }) {
 export function openMove({ db, dlg, session: s, name, teachers, onDone }) {
   const date = h("input", { type: "date", id: "mvDate", value: s.date, required: true }), time = h("input", { type: "time", id: "mvTime", step: 1800, value: s.time || "", required: true }), guard = clashGuard(db);
   const teacher = teacherPick(teachers, s.teacherId, { id: "mvTeacher" }), minutes = h("select", { id: "mvMinutes" }, MINUTE_OPTIONS.map((m) => h("option", { value: String(m), selected: m === Number(s.minutes || 25) }, `${m} min`)));
+  const free = freeTimesBox({ db, date, time, teacher, minutes: () => Number(minutes.value), scs: s.scs || [], name, exceptId: s.id });
+  minutes.onchange = free.paint;
   formDialog(dlg, {
     title: `Move class: ${name}`, submitText: "Move class",
     intro: `Now ${dayName(s.date)} ${dmy(s.date)} ${s.time || ""}. Only this class changes; the weekly schedule stays the same.`,
-    fields: [["Date", date], ["Time (Vietnam time)", time], ["Teacher", teacher], ["Length", minutes]],
+    fields: [["Date", date], ["Time (Vietnam time)", time], ["Teacher", teacher], ["Length", minutes], ["Free times", free.box]],
     onSubmit: async () => {
       const t = picked(teachers, teacher), to = { date: date.value, time: time.value, minutes: Number(minutes.value), teacherId: t?.id };
       if (!to.date || !to.time) return "Choose the date and time.";

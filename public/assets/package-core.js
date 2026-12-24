@@ -1,5 +1,6 @@
 // Trạng thái gói học (enrollments.status). Thuần hàm, kiểm thử bằng node.
 // Dữ liệu cũ (file SL-Going, bản trước) dùng Processing/Active/Done nên mọi chỗ đọc đều đi qua pkgStatus() để quy về 4 trạng thái chuẩn.
+import { isCounted } from "./rc-core.js";
 export const PACKAGE_STATUSES = [
   ["OnGoing", "On going", "emerald"],
   ["Hold", "On hold", "amber"],
@@ -20,6 +21,16 @@ export const isOverdueOngoing = (e, today) => isOngoing(e) && !!e?.endDate && e.
 export function currentPackage(list) {
   const newest = [...list].sort((a, b) => (b.startDate || "").localeCompare(a.startDate || ""));
   return newest.find(isOngoing) || newest[0] || null;
+}
+// Buổi đã học và còn lại của gói đang dùng: đếm buổi Present/Absent từ ngày bắt đầu gói, nên gói cũ của học viên gia hạn không bị trừ vào gói mới.
+// packages: các gói của MỘT học viên; sessions phải có đủ buổi từ ngày bắt đầu gói. null = gói không ghi số buổi.
+export const LOW_LEFT = 5;   // còn từng này buổi trở xuống thì nhắc gia hạn
+export const usedClasses = (sessions, sc, from, before = "") => sessions.filter((s) => s.kind !== "demo" && s.date >= from && (!before || s.date < before) && (s.scs || []).includes(sc) && isCounted(s.attendance?.[sc])).length;
+export function packageUse(packages, sessions, sc) {
+  const p = currentPackage(packages), total = Number(p?.sessions) || 0;
+  if (!total) return null;
+  const used = usedClasses(sessions, sc, p.startDate || "");
+  return { used, total, left: Math.max(0, total - used) };
 }
 // Trạng thái học viên suy ra từ các gói (dùng khi nhập dữ liệu): có gói đang diễn ra = Active, có gói Hold = Hold, còn lại = Inactive.
 export function studentStatusFrom(statuses) {

@@ -4,6 +4,7 @@ import { renderGridView } from "./grid-view.js";
 import { sessionStatus, attendancePill } from "./sessions-filter.js";
 import { rcOf } from "./dossier.js";
 import { classPhase, addMinutes } from "./time-core.js";
+import { askTeacherLeave, leaveList } from "./leave.js";
 import { h, dm, iso, dateOf, addDays, dayName, thisMonday, weekLabel } from "./dom.js";
 import { icon } from "./icons.js";
 
@@ -42,13 +43,16 @@ export function schedulePage(t) {
   }
   return function render(el) {
     const again = () => render(el), go = (w) => { week = w; again(); }, setMode = (m) => { mode = m; again(); };
+    const asked = leaveList({ db: t.db, list: t.leaves, onDone: again });
     const days = Array.from({ length: 7 }, (_, i) => addDays(week, i)), current = iso(thisMonday());
     const seg = (m, text, id) => h("button", { type: "button", id, class: "seg-btn" + (mode === m ? " on" : ""), "aria-pressed": String(mode === m), onclick: () => setMode(m) }, text);
     el.replaceChildren(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" },
       mode === "week" ? [h("div", { class: "week-nav" }, h("button", { type: "button", "aria-label": "Previous week", onclick: () => go(addDays(week, -7)) }, icon("left")), h("strong", { class: "mono", id: "schedLabel" }, weekLabel(dateOf(week))), h("button", { type: "button", "aria-label": "Next week", onclick: () => go(addDays(week, 7)) }, icon("right"))),
         h("button", { type: "button", class: "btn btn-secondary btn-xs", disabled: week === current, onclick: () => go(current) }, "This week")] : null,
       h("div", { class: "seg", role: "group", "aria-label": "View" }, seg("week", "Week", "viewWeek"), seg("fixed", "30-min grid", "viewFixed"))),
-      mode === "week" ? h("div", { class: "legend-row" }, LEGEND.map(([k, l]) => h("span", { class: "st-" + k }, h("i", { class: "dot" }), l))) : null),
+      mode === "week" ? h("div", { class: "legend-row" }, LEGEND.map(([k, l]) => h("span", { class: "st-" + k }, h("i", { class: "dot" }), l))) : null,
+      h("button", { type: "button", class: "btn btn-secondary", id: "askLeave", onclick: () => askTeacherLeave({ db: t.db, teacherId: t.tid, list: t.leaves, onDone: again }) }, "Ask for leave")),
+      asked.length ? h("section", { class: "card", id: "myLeave" }, h("div", { class: "card-header" }, h("h2", { class: "card-title" }, "My leave requests")), h("div", { class: "card-body action-list" }, asked)) : "",
       ...(mode === "fixed" ? fixedGrid() : weekView(days, setMode)));
   };
 }

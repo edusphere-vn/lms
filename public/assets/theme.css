@@ -1602,7 +1602,7 @@ dialog.class-panel[open] { display: flex; flex-direction: column; } .class-panel
 
 /* ==========================================================================
    LIVE CLASSROOM STYLE (Dec 2026): navy frame, Lexend titles, a line of the day
-   for the teacher. Solid blue and coral mean one thing only: a class is on now.
+   for the teacher. The class that is on now is the only solid blue card.
    ========================================================================== */
 .topbar-title, .card-title, .brand-name, .next-class h2, .next-when b, .kpi-value, .hero-name, .modal-title, .login-brand h1, .class-panel-head h2, .progress-card h2 { font-family: var(--font-display); font-weight: 600; letter-spacing: -.015em; }
 

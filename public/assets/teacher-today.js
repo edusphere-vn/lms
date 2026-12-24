@@ -31,18 +31,17 @@ export function todayPage(t, el) {
           : h("p", { class: "note" }, "No report from an earlier class yet.")),
       meet ? h("div", { class: "page-actions" }, h("a", { class: "btn btn-primary btn-lg", href: meet, target: "_blank", rel: "noopener noreferrer" }, "Join class")) : h("span", { class: "note" }, "No class link yet"));
   }
+  const isCancelled = (x) => x.scs.every((s) => x.attendance?.[s] === "Cancelled");
   const classRow = (x) => {
     const phase = classPhase(x), sc = x.scs[0], ok = t.doneOf(x), meet = safeUrl(students[sc]?.meetLink), kind = x.kind === "demo" ? "Trial" : x.makeupOf ? "Make-up" : "";
-    const cancelled = ok && x.scs.every((s) => x.attendance?.[s] === "Cancelled");
     return h("div", { class: `day-row is-${phase}`, "data-id": x.id },
       h("div", { class: "day-time" }, h("b", { class: "mono" }, x.time || "—"), x.time ? h("span", { class: "note mono" }, `PH ${addMinutes(x.time, t.phOffset * 60)}`) : null),
       h("div", { class: "day-who" }, h("div", {}, names(x), kind ? [" ", pill(kind, "amber")] : null), h("div", { class: "note" }, [x.scs.map((s) => t.courseOf[s]?.courseId).filter(Boolean).join(", "), `${x.minutes || 25} min`].filter(Boolean).join(", "))),
       h("div", { class: "day-cycle" }, cycle(sc, rc.now(sc))),
-      h("div", { class: "day-state" }, cancelled ? pill("Cancelled", "rose") : ok ? pill("Report done", "emerald") : pill(...PHASE[phase])),
+      h("div", { class: "day-state" }, ok && isCancelled(x) ? pill("Cancelled", "rose") : ok ? pill("Report done", "emerald") : pill(...PHASE[phase])),
       h("div", { class: "day-act" }, meet && phase !== "past" ? h("a", { class: "btn btn-xs btn-primary", href: meet, target: "_blank", rel: "noopener noreferrer" }, "Join class") : null, phase === "next" ? null : reportBtn(x, phase === "past" && !ok)));
   };
-  const cancelled = (x) => x.scs.length > 0 && x.scs.every((s) => x.attendance?.[s] === "Cancelled");
-  const stateOf = (x) => { const phase = classPhase(x); return cancelled(x) ? "off" : t.doneOf(x) ? "done" : phase === "past" ? "todo" : phase; };
+  const stateOf = (x) => { const phase = classPhase(x); return isCancelled(x) ? "off" : t.doneOf(x) ? "done" : phase === "past" ? "todo" : phase; };
   const line = dayLine(todays, { stateOf, namesOf: t.namesOf, onOpen: (x) => { const row = el.querySelector(`.day-row[data-id="${x.id}"]`); row?.scrollIntoView({ block: "center" }); row?.querySelector("button, a")?.focus(); } });
   const lateRow = (x) => {
     const lk = t.lockFor(x);

@@ -12,6 +12,7 @@ import { openDemoDialog, openEnrollDialog, openExtendDialog, openRescheduleDialo
 import { h, dmy, pill, safeUrl, toast, todayIso, addDays, plural, copyText } from "./dom.js";
 import { MATERIAL_TYPES, typeLabel } from "./materials-view.js";
 import { openClassMaterials } from "./class-materials.js";
+import { icon } from "./icons.js";
 
 const dlg = document.getElementById("dlg");
 const genPassword = () => { const a = new Uint32Array(10); crypto.getRandomValues(a); return Array.from(a, (n) => "abcdefghjkmnpqrstuvwxyz23456789"[n % 31]).join(""); };
@@ -147,7 +148,7 @@ const demoActions = (r) => { const st = demoStatusOf(r), base = { db, dlg, stude
     : h("button", { type: "button", "data-demo": r.sc, onclick: () => openDemoDialog(base) }, st === "cancelled" ? "Reopen: book trial" : "Book trial"),
   st !== "cancelled" ? h("button", { class: "danger", type: "button", "data-cancel-demo": r.sc, onclick: () => openCancelDemoDialog(base) }, "Cancel trial") : null]; };
 // Less-used row actions sit in a small "⋯" menu so each row stays one line.
-const rowMenu = (id, items) => h("details", { class: "row-menu", "data-menu": id }, h("summary", { "aria-label": "More actions", title: "More actions" }, "⋯"),
+const rowMenu = (id, items) => h("details", { class: "row-menu", "data-menu": id }, h("summary", { "aria-label": "More actions", title: "More actions" }, icon("more")),
   h("div", { class: "row-menu-list", onclick: (e) => { if (e.target.closest("button")) e.currentTarget.parentElement.open = false; } }, items.filter(Boolean)));
 document.addEventListener("click", (e) => { for (const m of document.querySelectorAll("details.row-menu[open]")) if (!m.contains(e.target)) m.open = false; });
 const nameLink = (ent, r, text) => h("button", { type: "button", class: "name-link", "data-drill": r[ent.id], title: ent.coll === "students" ? "Open report" : "See students", onclick: () => openDrill(ent, r) }, text);
@@ -164,9 +165,9 @@ async function renderEntity(main, key, alive) {
   // bo loc: o tim kiem (khong dau) + moi truong dang chon (select) la mot bo loc, rieng hoc vien co loc theo giao vien
   const search = h("input", { type: "search", id: "tblSearch", class: "input-control", placeholder: "Search name, code, login..." });
   const filters = cols.filter((f) => f.type === "select" && !f.noFilter).map((f) => { const opts = (typeof f.options === "function" ? f.options() : f.options).filter(([v]) => v !== "");
-    return { f, el: h("select", { "data-filter": f.k, class: "input-control" }, h("option", { value: "" }, `${f.label}: all`), opts.map(([v, l]) => h("option", { value: v }, l))) }; });
-  const tfilter = ent.fields.some((f) => f.type === "teachers") ? h("select", { "data-filter": "teacherIds", class: "input-control" }, h("option", { value: "" }, "Teacher: all"), (cache.teachers || []).map((t) => h("option", { value: t.teacherId }, t.name || t.teacherId))) : null;
-  const pfilter = ent.coll === "students" ? h("select", { "data-filter": "package", class: "input-control" }, h("option", { value: "" }, "Package: all"), PACKAGE_FILTERS.map(([v, l]) => h("option", { value: v }, l))) : null;
+    return { f, el: h("select", { "data-filter": f.k, "aria-label": f.label, class: "input-control" }, h("option", { value: "" }, `${f.label}: all`), opts.map(([v, l]) => h("option", { value: v }, l))) }; });
+  const tfilter = ent.fields.some((f) => f.type === "teachers") ? h("select", { "data-filter": "teacherIds", "aria-label": "Teacher", class: "input-control" }, h("option", { value: "" }, "Teacher: all"), (cache.teachers || []).map((t) => h("option", { value: t.teacherId }, t.name || t.teacherId))) : null;
+  const pfilter = ent.coll === "students" ? h("select", { "data-filter": "package", "aria-label": "Package", class: "input-control" }, h("option", { value: "" }, "Package: all"), PACKAGE_FILTERS.map(([v, l]) => h("option", { value: v }, l))) : null;
   if (pfilter && wantedFilter) { pfilter.value = wantedFilter.pkg || ""; wantedFilter = null; }
   const tbody = h("tbody", {}), count = h("span", { class: "pill pill-slate", id: "tblCount" });
   const paint = () => {
@@ -193,7 +194,7 @@ async function renderEntity(main, key, alive) {
     h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, filters.map((x) => x.el), tfilter, pfilter),
       h("div", { class: "actions" }, ent.coll === "students" ? h("button", { class: "btn btn-secondary", type: "button", id: "importBtn", onclick: () => openImport({ db, h, dlg, reload: render }) }, "Import from Excel/CSV") : null,
         h("button", { class: "btn btn-primary", type: "button", id: "add", onclick: () => openForm(ent) }, `+ Add ${ent.one}`))),
-    h("div", { class: "card", "data-entity": ent.title }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h3", { class: "card-title" }, list.head), h("div", { class: "card-desc" }, list.desc)), count),
+    h("div", { class: "card", "data-entity": ent.title }, h("div", { class: "card-header" }, h("div", { class: "card-text" }, h("h2", { class: "card-title" }, list.head), h("div", { class: "card-desc" }, list.desc)), count),
       h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, list.cols.map(([label]) => h("th", {}, label)), h("th", { class: "right" }, "Actions"))), tbody))));
   paint();
 }
@@ -222,7 +223,7 @@ async function openRoster(ent, r) {
   const open = (sc) => { close(); openProfile(sc); };
   const back = h("div", { class: "drawer-backdrop open", id: "rosterDrawer", onclick: (e) => { if (e.target === back) close(); } },
     h("div", { class: "drawer-panel", role: "dialog", "aria-modal": "true" },
-      h("div", { class: "modal-header" }, h("div", {}, h("h3", { class: "modal-title" }, `Students of ${r.name || id}`), h("p", { class: "note" }, plural(list.length, "student"))), h("button", { class: "btn btn-xs btn-secondary", type: "button", id: "rosterClose", onclick: close }, "✕")),
+      h("div", { class: "modal-header" }, h("div", {}, h("h3", { class: "modal-title" }, `Students of ${r.name || id}`), h("p", { class: "note" }, plural(list.length, "student"))), h("button", { class: "btn btn-xs btn-secondary", type: "button", id: "rosterClose", "aria-label": "Close", onclick: close }, icon("close"))),
       h("div", { class: "modal-body grow" }, list.length ? list.map((s) => h("div", { class: "action-item", "data-roster-sc": s.sc },
         h("div", {}, h("a", { class: "link-entity", href: "#", onclick: (e) => { e.preventDefault(); open(s.sc); } }, s.fullName || s.sc), h("div", { class: "note" }, [s.sc, courseOf[s.sc], ent.coll === "agencies" ? (s.teacherIds || []).map(teacherName).join(", ") : s.agencyId].filter(Boolean).join(" · "))),
         h("button", { class: "btn btn-soft btn-xs", type: "button", onclick: () => open(s.sc) }, "Open report"))) : h("p", { class: "note" }, "No students assigned yet.")),
@@ -415,7 +416,8 @@ function openAccount(ent, row, acc) {
   dlg.replaceChildren(form); dlg.showModal();
 }
 
-export const entityPage = (key) => ({ key, label: ENTITIES[key].title, badgeKind: "slate", refresh: true, render: (el, api, alive) => { shell = api; return renderEntity(el, key, alive); } });
+const PAGE_ICONS = { students: "users", teachers: "user", agencies: "building", courses: "layers", materials: "book", notices: "bell" };
+export const entityPage = (key) => ({ key, label: ENTITIES[key].title, icon: PAGE_ICONS[key], badgeKind: "slate", refresh: true, render: (el, api, alive) => { shell = api; return renderEntity(el, key, alive); } });
 // Số giáo viên / học viên / agency trên menu
 export function loadCounts(api) {
   shell = api;

@@ -16,7 +16,7 @@ export function monthPay(t, ym) {
 const statusText = (l) => (l.missing?.length ? `Report missing (${l.missing.map((m) => MISSING_LABEL[m]).join(", ")})` : (l.demo ? "Trial, " : "") + attendancePill(l.status)[0]);
 
 export function payPage(t, el) {
-  const { rates, nameOf } = t, mon = h("input", { type: "month", id: "payMonth", class: "input-control", value: t.today.slice(0, 7), onchange: paint }), out = h("div", {}), status = h("span", {});
+  const { rates, nameOf } = t, mon = h("input", { type: "month", id: "payMonth", "aria-label": "Month", class: "input-control", value: t.today.slice(0, 7), onchange: paint }), out = h("div", {}), status = h("span", {});
   const ymOf = () => mon.value || t.today.slice(0, 7);
   function paint() {
     const ym = ymOf(), p = monthPay(t, ym), locked = p.lines.length > 0 && p.lines.every((l) => l.locked);
@@ -30,7 +30,7 @@ export function payPage(t, el) {
         kpi("Paid classes", p.present + p.absent - p.incomplete, `${p.present} present, ${p.absent} absent${p.demo ? `, ${p.demo} trial` : ""}`),
         kpi("Waiting for a report", p.incomplete, p.incomplete ? "Finish these reports to get paid" : "Nothing waiting", { tone: p.incomplete ? "warn" : "", onclick: p.incomplete ? () => t.openReport(p.lines.find((l) => l.missing?.length).id) : null }),
         kpi("Rate per class", `${rates.r25} / ${rates.r50} / ${rates.r100}`, `25 / 50 / 100 min (absent ${rates.a25} / ${rates.a50} / ${rates.a100})`)),
-      h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, `${plural(p.lines.length, "class", "classes")} in ${ym.slice(5)}/${ym.slice(0, 4)}`), h("p", { class: "card-subtitle", id: "payHint" }, "Pay period: day 1 to the last day of the month. A late report finished after payroll closes is paid next month."))),
+      h("div", { class: "card" }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, `${plural(p.lines.length, "class", "classes")} in ${ym.slice(5)}/${ym.slice(0, 4)}`), h("p", { class: "card-subtitle", id: "payHint" }, "Pay period: day 1 to the last day of the month. A late report finished after payroll closes is paid next month."))),
         p.lines.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Date", "Time", "Student", "Min", "Status", "Pay"].map((x, i) => h("th", { class: i === 5 ? "right" : "" }, x)))),
           h("tbody", {}, p.lines.map(row)),
           h("tfoot", {}, p.bonus ? h("tr", {}, h("td", { colspan: "5" }, "Bonus"), h("td", { class: "right mono" }, p.bonus.toLocaleString("en-US"))) : null, h("tr", { class: "strong" }, h("td", { colspan: "5" }, "Total"), h("td", { class: "right mono" }, p.sum.toLocaleString("en-US")))))) : h("div", { class: "card-body note" }, "No classes this month.")));

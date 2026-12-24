@@ -13,6 +13,7 @@ import { docs } from "./data.js";
 import { h, toast } from "./dom.js";
 import { dailySync, changeCount } from "./session-sync.js";
 import { mountAppShell, showStartError } from "./appshell.js";
+import { icon } from "./icons.js";
 
 const root = document.getElementById("app"), dlg = document.getElementById("dlg");
 dlg.addEventListener("close", () => { dlg.className = ""; });
@@ -21,12 +22,17 @@ let shell = null;      // khung giao diện (appshell)
 // Tìm học viên từ mọi trang: gõ tên hoặc mã, chọn là mở hồ sơ.
 function studentFinder() {
   const list = h("datalist", { id: "findList" }), label = (s) => `${s.fullName || s.sc} (${s.sc})`;
-  const open = (sc) => { input.value = ""; input.blur(); requestOpen(sc); shell.show("dossiers"); };
+  const open = (sc) => { input.value = ""; input.blur(); setOpen(false); requestOpen(sc); shell.show("dossiers"); };
   const input = h("input", { type: "search", id: "findStudent", class: "input-control", list: "findList", placeholder: "Find a student", "aria-label": "Find a student by name or code",
     onfocus: () => list.replaceChildren(...studentRows().map((s) => h("option", { value: label(s) }))),
     oninput: () => { const s = studentRows().find((x) => label(x) === input.value); if (s) open(s.sc); },
     onkeydown: (e) => { if (e.key !== "Enter") return; const s = studentRows(input.value)[0]; if (s) open(s.sc); else if (input.value.trim()) toast("No student matches this name or code"); } });
-  return h("div", { class: "finder" }, input, list);
+  // on a phone the box hides behind a search button, so the page keeps its height
+  const box = h("div", { class: "finder" }, input, list);
+  const toggle = h("button", { type: "button", class: "finder-toggle", "aria-label": "Find a student", "aria-expanded": "false", onclick: () => setOpen(!box.classList.contains("open")) }, icon("search"));
+  const setOpen = (on) => { box.classList.toggle("open", on); toggle.setAttribute("aria-expanded", String(on)); toggle.replaceChildren(icon(on ? "close" : "search")); if (on) input.focus(); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape") setOpen(false); });
+  return [box, toggle];
 }
 // Bộ câu hỏi Homework của trung tâm: soạn một lần, mọi giáo viên giao được cho lớp mình.
 async function homeworkPage(el) {
@@ -50,13 +56,13 @@ function start() {
     root, brandSub: "Admin", initial: "dashboard", topRight: studentFinder,
     groups: [
       { label: "Classes", items: [
-        { key: "dashboard", label: "Overview", icon: "grid", refresh: true, render: page(renderDashboard) },
+        { key: "dashboard", label: "Overview", icon: "grid", tab: "Overview", refresh: true, render: page(renderDashboard) },
         { key: "schedule", label: "Teacher schedules", icon: "table", refresh: true, onLeave: leaveSchedule, render: page(renderSchedule) },
-        { key: "sessions", label: "Classes", title: "Classes & reports", icon: "check", refresh: true, render: page(renderSessions) },
-        { key: "dossiers", label: "Student reports", title: "Student reports & tests", icon: "file", refresh: true, render: page(renderDossiers) },
+        { key: "sessions", label: "Classes", title: "Classes & reports", icon: "check", tab: "Classes", refresh: true, render: page(renderSessions) },
+        { key: "dossiers", label: "Student reports", title: "Student reports & tests", icon: "file", tab: "Reports", refresh: true, render: page(renderDossiers) },
         { key: "payroll", label: "Payroll", title: "Teacher payroll", icon: "dollar", refresh: true, render: page(renderPayroll) } ] },
-      { label: "Lists", sub: true, items: [...["students", "teachers", "agencies", "courses"].map(entityPage), { key: "tuition", label: "Fees", refresh: true, render: page(renderTuition) }] },
-      { label: "Content", sub: true, items: [entityPage("materials"), { key: "homework", label: "Homework", title: "Homework question sets", refresh: true, render: homeworkPage }, entityPage("notices")] },
+      { label: "Lists", sub: true, items: [...["students", "teachers", "agencies", "courses"].map(entityPage), { key: "tuition", label: "Fees", icon: "card", tab: "Fees", refresh: true, render: page(renderTuition) }] },
+      { label: "Content", sub: true, items: [entityPage("materials"), { key: "homework", label: "Homework", icon: "pen", title: "Homework question sets", refresh: true, render: homeworkPage }, entityPage("notices")] },
       { label: "Data", items: [{ key: "system", label: "Settings", title: "Settings, import & backup", icon: "db", refresh: true, render: page(renderSystem) }] },
     ],
   });

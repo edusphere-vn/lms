@@ -40,10 +40,10 @@ let pass = 0; const ok = (c, m) => { if (c) pass++; else { console.log("FAIL:", 
 
 // 1. Dang nhap sai, roi dung + doi mat khau lan dau
 await page.goto("http://localhost:5173/index.html");
-await page.fill("#username", "peter"); await page.fill("#password", "sai-mat-khau"); await page.click("#loginForm button");
+await page.fill("#username", "peter"); await page.fill("#password", "sai-mat-khau"); await page.click("#loginForm button[type=submit]");
 await page.waitForFunction(() => document.getElementById("loginMsg").textContent.length > 0);
 ok((await page.textContent("#loginMsg")).includes("Wrong"), "bao sai mat khau");
-await page.fill("#password", "tam-12345"); await page.click("#loginForm button");
+await page.fill("#password", "tam-12345"); await page.click("#loginForm button[type=submit]");
 await page.waitForSelector("#change:not([hidden])");
 await page.fill("#newPassword", "mat-khau-moi-1"); await page.fill("#newPassword2", "mat-khau-moi-1"); await page.click("#changeForm button");
 await page.waitForURL("**/admin.html"); ok(true, "vao admin sau khi doi mat khau");
@@ -329,7 +329,7 @@ await fdb.doc(`users/${tUser.uid}`).set({ username: "t2", displayName: "Miles", 
 const ymNow = new Date().toISOString().slice(0, 7); await fdb.doc(`allowances/T2_${ymNow}`).set({ teacherId: "T2", ym: ymNow, amount: 50000 });
 const ctx2 = await browser.newContext(); const tp = await ctx2.newPage(); const terrors = []; tp.on("pageerror", (e) => terrors.push(e.message)); tp.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && terrors.push(m.text()));
 await routeFirebase(ctx2);
-await tp.goto("http://localhost:5173/index.html"); await tp.fill("#username", "t2"); await tp.fill("#password", "gv-mat-khau-1"); await tp.click("#loginForm button");
+await tp.goto("http://localhost:5173/index.html"); await tp.fill("#username", "t2"); await tp.fill("#password", "gv-mat-khau-1"); await tp.click("#loginForm button[type=submit]");
 await tp.waitForURL("**/app.html**");
 // New class report rules apply from this Monday: photo required, reports in order, pay only when complete.
 await fdb.doc("config/report_rules_from").set({ value: MON });
@@ -481,7 +481,7 @@ await getAuth().setCustomUserClaims(sUser.uid, { role: "student", sc: "ES112" })
 await fdb.doc(`users/${sUser.uid}`).set({ username: "es112", displayName: "Hoc Vien", role: "student", sc: "ES112", mustChangePassword: false });
 const ctx3 = await browser.newContext(); const sp = await ctx3.newPage(); const serrors = []; sp.on("pageerror", (e) => serrors.push(e.message));
 await routeFirebase(ctx3);
-await sp.goto("http://localhost:5173/index.html"); await sp.fill("#username", "es112"); await sp.fill("#password", "hv-mat-khau-1"); await sp.click("#loginForm button");
+await sp.goto("http://localhost:5173/index.html"); await sp.fill("#username", "es112"); await sp.fill("#password", "hv-mat-khau-1"); await sp.click("#loginForm button[type=submit]");
 const stuAgency = (await fdb.doc("students/ES112").get()).data().agencyId;
 const enr0 = (await fdb.collection("enrollments").where("sc", "==", "ES112").get()).docs[0].id;
 await fdb.doc(`tuition/${enr0}`).set({ sc: "ES112", agencyId: stuAgency, packageLabel: "IELTS Speaking 1-1 (30 buoi)", totalFee: 10000000, dueDate: "2026-12-30", installments: [{ receiptNo: "PT-001", date: "2026-11-02", amount: 4000000, method: "Chuyen khoan", note: "Dot 1" }] });
@@ -522,7 +522,7 @@ await sp.click("#hwSubmit"); await sp.waitForFunction((id) => document.querySele
 { const sub = (await fdb.doc(`hw_subs/${S1}_ES112`).get()).data(); ok(sub.auto.right === 2 && sub.auto.total === 2 && sub.answers["2"] === "I played football." && await sp.locator("#appNav [data-badge=homework]").isHidden(), "hoc vien nop bai, trac nghiem tu cham 2/2: " + JSON.stringify(sub.auto)); }
 // the teacher checks it and returns it with a comment
 const ctx5 = await browser.newContext(); await routeFirebase(ctx5); const tp5 = await ctx5.newPage();
-await tp5.goto("http://localhost:5173/index.html"); await tp5.fill("#username", "t2"); await tp5.fill("#password", "gv-mat-khau-1"); await tp5.click("#loginForm button"); await tp5.waitForURL("**/app.html**"); await tp5.waitForSelector("nav [data-nav]");
+await tp5.goto("http://localhost:5173/index.html"); await tp5.fill("#username", "t2"); await tp5.fill("#password", "gv-mat-khau-1"); await tp5.click("#loginForm button[type=submit]"); await tp5.waitForURL("**/app.html**"); await tp5.waitForSelector("nav [data-nav]");
 await tp5.click("[data-tab=homework]"); await tp5.waitForSelector(`[data-sub="${S1}_ES112"]`); ok((await tp5.textContent("#appNav [data-badge=homework]")).trim() === "1", "giao vien co huy hieu 1 bai can cham");
 await tp5.click(`[data-sub="${S1}_ES112"] .rep-head`); await tp5.waitForSelector("#hwComment");
 ok((await tp5.textContent(`[data-sub="${S1}_ES112"]`)).includes("I played football.") && (await tp5.inputValue("#hwScore")) === "2/2", "giao vien thay bai lam va diem tu cham"); await shot(tp5, "homework-check");
@@ -540,7 +540,7 @@ ok((await sp.textContent("#passwordDialog .msg")).includes("do not match"), "doi
 await sp.fill("#pwAgain", "hv-mat-khau-2"); await sp.click("#passwordDialog button[type=submit]"); await sp.waitForFunction(() => /not right/.test(document.querySelector("#passwordDialog .msg").textContent)); ok(true, "doi mat khau: sai mat khau hien tai thi bao");
 await sp.fill("#pwCurrent", "hv-mat-khau-1"); await sp.click("#passwordDialog button[type=submit]"); await sp.waitForSelector("#passwordDialog[open]", { state: "hidden" });
 await sp.goto("http://localhost:5173/index.html"); await sp.waitForURL("**/app.html**"); await sp.waitForSelector("#studentHero"); ok(true, "dang con dang nhap thi vao thang trang cua minh");
-await sp.click("#out"); await sp.waitForURL("**/index.html**"); await sp.fill("#username", "es112"); await sp.fill("#password", "hv-mat-khau-2"); await sp.click("#loginForm button"); await sp.waitForURL("**/app.html**"); await sp.waitForSelector("#studentHero"); ok(true, "dang nhap bang mat khau moi");
+await sp.click("#out"); await sp.waitForURL("**/index.html**"); await sp.fill("#username", "es112"); await sp.fill("#password", "hv-mat-khau-2"); await sp.click("#loginForm button[type=submit]"); await sp.waitForURL("**/app.html**"); await sp.waitForSelector("#studentHero"); ok(true, "dang nhap bang mat khau moi");
 ok(serrors.length === 0, "trang hoc vien khong loi JS: " + serrors.join(" | "));
 await ctx3.close();
 
@@ -567,7 +567,7 @@ await getAuth().setCustomUserClaims(aUser.uid, { role: "agency", agencyId: stuAg
 await fdb.doc(`users/${aUser.uid}`).set({ username: "agtest", displayName: "Agency Test", role: "agency", agencyId: stuAgency, mustChangePassword: false });
 const ctx4 = await browser.newContext(); const ap = await ctx4.newPage(); const aerrors = []; ap.on("pageerror", (e) => aerrors.push(e.message));
 await routeFirebase(ctx4);
-await ap.goto("http://localhost:5173/index.html"); await ap.fill("#username", "agtest"); await ap.fill("#password", "ag-mat-khau-1"); await ap.click("#loginForm button");
+await ap.goto("http://localhost:5173/index.html"); await ap.fill("#username", "agtest"); await ap.fill("#password", "ag-mat-khau-1"); await ap.click("#loginForm button[type=submit]");
 await ap.waitForURL("**/app.html**"); await ap.waitForSelector("#agencyStudentCards .agency-stu-card", { timeout: 8000 }).catch(async () => { console.log("AGENCY FAIL:", await ap.textContent("body"), aerrors.join(" | ")); process.exit(2); });
 ok((await ap.textContent(".sidebar-role-card")).includes("20%") && (await ap.locator("#agencyStudentCards [data-sc=ES112]").count()) === 1, "agency thay the hoc vien va ty le hoa hong 20% cua minh"); await shot(ap, "agency-students");
 ok((await ap.locator("#reportKpis .kpi-card").count()) === 4 && (await ap.textContent("#reportKpis")).includes("Classes taken") && (await ap.locator("#perfChart").count()) === 1, "agency co 4 chi so (tien do khoa hoc, RC hien tai...)");
@@ -643,7 +643,7 @@ await page.click("dialog button.s:has-text('Close')");
 ok(errors.filter((e) => !/emulator|Failed to load resource/i.test(e)).length === 0, "khong co loi JS: " + errors.join(" | "));
 if (process.env.TOUR) {   // chup toan trang moi muc menu cua 4 vai tro (de so voi file mau)
   try { await page.click("dialog button.s:has-text('Close')", { timeout: 500 }); } catch {}
-  const login = async (u, pw, url) => { const c = await browser.newContext(); await routeFirebase(c); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", u); await p.fill("#password", pw); await p.click("#loginForm button"); await p.waitForURL("**/app.html**"); if (url) await p.goto(url); await p.waitForSelector("nav [data-nav]"); await p.waitForTimeout(1500); return p; };
+  const login = async (u, pw, url) => { const c = await browser.newContext(); await routeFirebase(c); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", u); await p.fill("#password", pw); await p.click("#loginForm button[type=submit]"); await p.waitForURL("**/app.html**"); if (url) await p.goto(url); await p.waitForSelector("nav [data-nav]"); await p.waitForTimeout(1500); return p; };
   const roles = [["admin", page], ["teacher", await login("t2", "gv-mat-khau-1", `http://localhost:5173/app.html?week=${MON}`)], ["student", await login("es112", "hv-mat-khau-2")], ["agency", await login("agtest", "ag-mat-khau-1")]];
   for (const [tag, pg] of roles) for (const w of [1280, 390]) {
     const H = w < 600 ? 800 : 1500;
@@ -651,14 +651,27 @@ if (process.env.TOUR) {   // chup toan trang moi muc menu cua 4 vai tro (de so v
     const keys = await pg.$$eval("nav [data-nav]", (b) => b.map((x) => x.dataset.nav));
     for (const k of keys) { if (w < 600) { await pg.evaluate((k) => document.querySelector(`[data-nav="${k}"]`).click(), k); } else await pg.click(`nav [data-nav="${k}"]`); await pg.waitForTimeout(1200); await pg.screenshot({ path: `${process.env.TOUR}/${tag}-${k}${w < 600 ? "-m" : ""}.png`, fullPage: w < 600 }); }
   }
+  await page.setViewportSize({ width: 1280, height: 720 });   // the checks below use the side menu
 }
+// Phone: bottom bar, slide-in menu, Back button, table rows as cards, folded filters
+{ await page.setViewportSize({ width: 390, height: 844 });
+  const at = () => page.evaluate(() => location.hash.slice(1)), menu = ".tabbar .tab-item:last-child", inert = (s) => page.$eval(s, (e) => e.inert);
+  await page.click(".tabbar [data-bar=dashboard]"); ok((await at()) === "dashboard" && await inert("#sideMenu"), "dien thoai: thanh duoi doi trang, menu dong khong nhan ban phim");
+  await page.click(menu); ok(!(await inert("#sideMenu")) && await inert(".main-wrapper") && (await page.getAttribute(menu, "aria-expanded")) === "true", "dien thoai: mo menu thi trang sau khong bam duoc");
+  await page.keyboard.press("Escape"); ok(await inert("#sideMenu") && await page.$eval(menu, (e) => e === document.activeElement), "dien thoai: Esc dong menu, tra lai vi tri ban phim");
+  await page.click(menu); await page.click("nav [data-nav=students]"); await page.waitForSelector("tr[data-id] td[data-label]");
+  ok(await page.$eval("tr[data-id] .actions-cell .btn", (e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.height >= 40; }) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "dien thoai: nut cua tung hoc vien nam trong man hinh");
+  ok(!(await page.isVisible("[data-filter=package]")), "dien thoai: o loc duoc gap lai"); await page.click(".filter-toggle"); await page.selectOption("[data-filter=package]", { index: 1 }); ok((await page.textContent(".filter-toggle")) === "Filters (1)", "dien thoai: nut Filters bao so o loc dang dung"); await page.selectOption("[data-filter=package]", "");
+  await page.click("tr[data-id] .actions-cell .btn"); await page.waitForSelector("dialog[open]"); await page.goBack(); await page.waitForSelector("dialog[open]", { state: "detached" }); ok((await at()) === "students", "nut Back khi dang mo hop thoai: chi dong hop thoai");
+  await page.goBack(); await page.waitForFunction(() => location.hash === "#dashboard" && document.querySelector("#view-dashboard").classList.contains("active")); ok((await page.title()).startsWith("Overview"), "nut Back quay lai trang truoc");
+  await page.setViewportSize({ width: 1280, height: 720 }); }
 // Old rules in Firebase (the homework part not published): the teacher page says what to do, Settings names what is blocked, the backup still works
 { const rules = fs.readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8"), old = rules.replace(/match \/hw_(sets|public|subs)\/\{id\} \{/g, "match /old_$1/{id} {");
   const publish = (content) => fetch("http://127.0.0.1:8080/emulator/v1/projects/esvn-lms:securityRules", { method: "PUT", body: JSON.stringify({ rules: { files: [{ name: "firestore.rules", content }] } }) }).then((r) => r.ok);
   await page.click("nav button[data-nav=system]"); await page.waitForSelector("#accessCheck"); await page.click("#accessCheck"); await page.waitForFunction(() => /Access is fine/.test(document.querySelector("#accessResult")?.textContent || "")); ok(true, "luat moi: moi nhom du lieu deu doc duoc");
   ok(await publish(old), "nap luat cu vao emulator"); await page.click("#accessCheck"); await page.waitForSelector("#accessResult ol"); ok((await page.textContent("#accessResult")).includes("hw_sets, hw_public, hw_subs"), "luat cu: chi dung phan bi chan: " + await page.textContent("#accessResult")); await shot(page, "admin-access");
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#backupBtn")]); ok(!!dl, "luat cu: van sao luu duoc phan con lai");
-  const c = await browser.newContext(); await routeFirebase(c); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", "t2"); await p.fill("#password", "gv-mat-khau-1"); await p.click("#loginForm button"); await p.waitForSelector("[data-tab=homework]"); await p.click("[data-tab=homework]"); await p.waitForSelector("#view-homework .msg.err");
+  const c = await browser.newContext(); await routeFirebase(c); const p = await c.newPage(); await p.goto("http://localhost:5173/index.html"); await p.fill("#username", "t2"); await p.fill("#password", "gv-mat-khau-1"); await p.click("#loginForm button[type=submit]"); await p.waitForSelector("[data-tab=homework]"); await p.click("[data-tab=homework]"); await p.waitForSelector("#view-homework .msg.err");
   ok((await p.textContent("#view-homework")).includes("Database access"), "luat cu: trang Homework cua giao vien bao cach xu ly"); await c.close(); await publish(rules); }
 console.log("pass", pass);
 await browser.close(); server.close();

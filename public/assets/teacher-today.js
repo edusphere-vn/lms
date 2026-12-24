@@ -33,7 +33,7 @@ export function todayPage(t, el) {
     h("div", {}, h("b", {}, nameOf(sc)), h("div", { class: "cycle-line" }, cycle(sc, r || { no, seq: ready ? 10 : 9, marks: [] }))),
     h("button", { class: "btn btn-xs " + (ready ? "btn-primary" : "btn-secondary"), type: "button", onclick: () => t.openProfile([sc], last?.id) }, ready ? "Write test scores" : "Open report"));
   const tests = [...rc.due.map((d) => testRow(d.sc, d.no, d.last, null, true)), ...rc.near.map((x) => testRow(x.sc, x.r.no, rc.latest[x.sc], x.r, false))];
-  const card = (title, sub, body, attrs = {}) => h("section", { class: "card", ...attrs }, h("div", { class: "card-header" }, h("div", {}, h("h3", { class: "card-title" }, title), sub ? h("p", { class: "card-subtitle" }, sub) : null)), body);
+  const card = (title, sub, body, attrs = {}) => h("section", { class: "card", ...attrs }, h("div", { class: "card-header" }, h("div", {}, h("h2", { class: "card-title" }, title), sub ? h("p", { class: "card-subtitle" }, sub) : null)), body);
 
   el.replaceChildren(
     h("div", { class: "kpi-strip", id: "tStats" },

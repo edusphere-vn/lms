@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Edusphere LMS - Sign in</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,11 +13,14 @@
     main { width:100%; max-width:400px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:var(--radius-lg); padding:32px; box-shadow:0 10px 30px rgba(15,23,42,.06); }
     .login-brand { display:flex; align-items:center; gap:10px; margin-bottom:18px; }
     h1 { font-size:20px; margin:0; letter-spacing:-.02em; }
-    p.sub { color:var(--text-secondary); margin:0 0 20px; font-size:13.5px; }
-    form label { display:block; font-size:12px; font-weight:600; color:var(--text-secondary); margin:12px 0 4px; }
-    form button { width:100%; margin-top:20px; padding:10px; background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); font-weight:600; cursor:pointer; font-family:inherit; }
-    form button:hover { background:var(--accent-hover); }
-    .msg { color:var(--rose); min-height:1.2em; margin-top:10px; font-size:13px; }
+    p.sub { color:var(--text-secondary); margin:0 0 20px; font-size:14px; }
+    form input { min-height:44px; font-size:16px !important; }
+    .pw-field { position:relative; } .pw-field input { padding-right:72px !important; }
+    .pw-toggle { position:absolute; right:4px; top:4px; bottom:4px; padding:0 12px; font-weight:600; color:var(--accent-primary); border-radius:6px; }
+    form label { display:block; font-size:13px; font-weight:600; color:var(--text-secondary); margin:12px 0 4px; }
+    form button[type=submit] { width:100%; min-height:44px; margin-top:20px; padding:10px; background:var(--accent-primary); border:1px solid var(--accent-primary); color:#fff; border-radius:var(--radius-sm); font-weight:600; cursor:pointer; font-family:inherit; }
+    form button[type=submit]:hover:not(:disabled) { background:var(--accent-hover); }
+    .msg { color:var(--rose); min-height:1.2em; margin-top:10px; font-size:14px; }
   </style>
 </head>
 <body>
@@ -27,9 +30,9 @@
     <p class="sub">Sign in with the username the admin gave you.</p>
     <form id="loginForm">
       <label for="username">Username</label>
-      <input id="username" autocomplete="username" required>
+      <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="loginMsg" required>
       <label for="password">Password</label>
-      <input id="password" type="password" autocomplete="current-password" required>
+      <div class="pw-field"><input id="password" type="password" autocomplete="current-password" aria-describedby="loginMsg" required><button type="button" class="pw-toggle" id="showPassword" aria-pressed="false">Show</button></div>
       <button type="submit">Sign in</button>
       <div id="loginMsg" class="msg" role="alert"></div>
     </form>

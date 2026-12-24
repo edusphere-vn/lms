@@ -47,7 +47,7 @@ export async function startAgency({ db, user, profile, root }) {
   function financePage(el) {
     const recs = tuition.filter((r) => byId[r.sc]), t = totalsOf(recs, rate);
     const search = h("input", { type: "search", id: "agFinSearch", class: "input-control", placeholder: "Search students" });
-    const st = h("select", { id: "agFinStatus", class: "input-control" }, [["", "Any status"], ["paid", "Paid"], ["partial", "Partly paid"], ["pending", "Waiting for payment"]].map(([v, l]) => h("option", { value: v }, l)));
+    const st = h("select", { id: "agFinStatus", "aria-label": "Payment status", class: "input-control" }, [["", "Any status"], ["paid", "Paid"], ["partial", "Partly paid"], ["pending", "Waiting for payment"]].map(([v, l]) => h("option", { value: v }, l)));
     const tbody = h("tbody", {}), badge = h("span", {});
     const view = () => { const q = norm(search.value); return recs.filter((r) => (!q || norm(`${byId[r.sc]?.fullName || ""} ${r.sc}`).includes(q)) && (!st.value || statusOf(r) === st.value)); };
     const paint = () => {
@@ -75,7 +75,7 @@ export async function startAgency({ db, user, profile, root }) {
     el.replaceChildren(h("div", { class: "kpi-strip", id: "agFinKpis" }, kpi("Total fees", vnd(t.totalFee), plural(recs.length, "package")), kpi("Paid", vnd(t.paid), `${t.ratio}% of total fees`), kpi("Still owing", vnd(t.debt), t.debt ? "Not paid yet" : "Nothing owing", { tone: t.debt ? "warn" : "" }),
         kpi(`Agency commission (${rate}%)`, vnd(t.reconciled), `On money received. ${vnd(t.estimated)} when all fees are paid`)),
       h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, search, st, badge), h("div", { class: "actions" }, h("button", { class: "btn btn-secondary", id: "agFinCsv", type: "button", onclick: csv }, "Download CSV"))),
-      h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Student", "Total fee", "Paid", "Owing", "Commission so far", "Status", ""].map((x, i) => h("th", { class: i > 0 && i < 5 ? "right" : "" }, x)))), tbody))));
+      h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", { class: "data-table" }, h("thead", {}, h("tr", {}, ["Student", "Total fee", "Paid", "Owing", "Commission so far", "Status", "Actions"].map((x, i) => h("th", { class: i > 0 && i < 5 ? "right" : "" }, x)))), tbody))));
     paint();
   }
 
@@ -83,9 +83,9 @@ export async function startAgency({ db, user, profile, root }) {
     root, brandSub: "Agency", identity: { name: agName, sub: `${plural(students.length, "student")}, ${rate}% commission` }, initial: "students",
     topRight: (api) => [todayChip(), h("button", { class: "btn btn-primary btn-xs", type: "button", "data-goto": "finance", onclick: () => api.show("finance") }, "Fees & commission")],
     groups: [{ label: "", items: [
-      { key: "students", label: "Student reports", icon: "users", refresh: true, render: studentsPage },
-      { key: "finance", label: "Fees & commission", icon: "dollar", refresh: true, render: financePage },
-      { key: "notices", label: "News", icon: "bell", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "agency", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
+      { key: "students", label: "Student reports", icon: "users", tab: "Reports", refresh: true, render: studentsPage },
+      { key: "finance", label: "Fees & commission", icon: "dollar", tab: "Fees", refresh: true, render: financePage },
+      { key: "notices", label: "News", icon: "bell", tab: "News", badgeKind: "rose", render: (el) => renderNoticeFeed(el, { db, uid: user.uid, role: "agency", onUnread: (n) => shell.setBadge("notices", n) }) } ] }],
   });
   shell.setBadge("notices", unreadOf(notices));
 }

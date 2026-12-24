@@ -35,7 +35,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const table = h("table", { class: "grid" });
   const wrapper = h("div", { class: "gridwrap", tabindex: "0", id: "gridwrap", "aria-label": "Schedule grid" }, table);
   const datalist = h("datalist", { id: "stuNames" }, [...new Set(rowsOf(sSnap).map((s) => s.fullName).filter(Boolean))].sort().map((n) => h("option", { value: n })));
-  const btn = (label, fn, id) => h("button", { class: "btn btn-secondary btn-xs", id, type: "button", onclick: () => { fn(); wrapper.focus(); } }, label);
+  const btn = (label, fn, id) => h("button", { class: "btn btn-secondary btn-xs", id, type: "button", onclick: () => { fn(); wrapper.focus({ preventScroll: true }); } }, label);
   const toolbar = h("div", { class: "toolbar-row gtool", style: "padding:12px 16px;margin:0;border-bottom:1px solid var(--border-color);background:var(--bg-canvas)" },
     h("div", { class: "filter-group" }, btn("Undo", () => undoStep(), "gUndo"), btn("Redo", () => redoStep(), "gRedo"),
       h("span", { class: "note", style: "margin-left:6px" }, "Mark selection:"),
@@ -43,7 +43,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const actions = dlg ? h("div", { class: "actions" },
     h("button", { class: "btn btn-secondary", id: "skdImportBtn", type: "button", onclick: () => openScheduleImport({ db, h, dlg, reload }) }, "Import from Excel"),
     h("button", { class: "btn btn-secondary", id: "rcBtn", type: "button", onclick: () => openRcTools({ db, dlg }) }, "Cycles & make-ups"),
-    h("button", { class: "btn btn-primary", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "✓ Create classes from schedule")) : null;
+    h("button", { class: "btn btn-primary", id: "genBtn", type: "button", onclick: async () => { if (Object.keys(timers).length) await Promise.all(Object.keys(timers).map(flush)); openGenerate({ db, h, dlg }); } }, "Create classes from schedule")) : null;
   main.append(h("div", { class: "page-toolbar" }, h("div", { class: "filter-group" }, tabs), actions),
     h("div", { class: "card" }, toolbar,
       h("div", { style: "padding:10px 16px;border-bottom:1px solid var(--border-color);display:flex;gap:8px;align-items:center;flex-wrap:wrap", class: "note" },
@@ -88,7 +88,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   };
   function paint() {
     const conflicts = G.findConflicts(sched)[tid] || new Set(), rc = R();
-    tabs.replaceChildren(...teachers.map((t) => h("button", { class: "gtab", "aria-current": String(t.id === tid), "data-tid": t.id, onclick: async () => { if (timers[tid]) await flush(tid); tid = t.id; editing = null; paint(); wrapper.focus(); } },
+    tabs.replaceChildren(...teachers.map((t) => h("button", { class: "gtab", "aria-current": String(t.id === tid), "data-tid": t.id, onclick: async () => { if (timers[tid]) await flush(tid); tid = t.id; editing = null; paint(); wrapper.focus({ preventScroll: true }); } },
       `${t.name} · ${G.countSlots(sched[t.id])}`)));
     const fillRc = fill?.dst;
     table.replaceChildren(
@@ -105,7 +105,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
             input.addEventListener("keydown", (e) => {
               if (e.key === "Enter") { e.preventDefault(); commit(input.value, 1, 0); }
               else if (e.key === "Tab") { e.preventDefault(); commit(input.value, 0, e.shiftKey ? -1 : 1); }
-              else if (e.key === "Escape") { editing = null; paint(); wrapper.focus(); }
+              else if (e.key === "Escape") { editing = null; paint(); wrapper.focus({ preventScroll: true }); }
               e.stopPropagation();
             });
             input.addEventListener("blur", () => { if (editing) commit(input.value, 0, 0); });
@@ -126,7 +126,7 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
     const t = value.trim(), cur = G.getCell(cells(), r, c);
     if ((cur?.t || "") !== t) mutate((cs) => G.setCell(cs, r, c, t || cur?.k ? { t, ...(cur?.k ? { k: cur.k } : {}) } : null));
     sel = { a: { r, c }, f: { r, c } }; if (dr || dc) move(dr, dc, false); else paint();
-    wrapper.focus();
+    wrapper.focus({ preventScroll: true });
   }
 
   // ---------- ban phim ----------
@@ -173,9 +173,9 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
   const cellAt = (el) => { const td = el.closest?.("td.cell"); return td ? { r: Number(td.dataset.r), c: Number(td.dataset.c) } : null; };
   table.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-    if (e.target.dataset.fh) { e.preventDefault(); fill = { src: R(), dst: null }; wrapper.focus(); return; }
+    if (e.target.dataset.fh) { e.preventDefault(); fill = { src: R(), dst: null }; wrapper.focus({ preventScroll: true }); return; }
     const p = cellAt(e.target); if (!p || editing) return;
-    e.preventDefault(); sel = { a: e.shiftKey ? sel.a : p, f: p }; drag = true; paint(); wrapper.focus();
+    e.preventDefault(); sel = { a: e.shiftKey ? sel.a : p, f: p }; drag = true; paint(); wrapper.focus({ preventScroll: true });
   });
   table.addEventListener("mouseover", (e) => {
     const p = cellAt(e.target); if (!p) return;
@@ -197,5 +197,5 @@ export async function renderSchedule(main, { db, h, alive = () => true, dlg, rel
     for (const id of Object.keys(timers)) flush(id);   // lưu xong sẽ tự hẹn đồng bộ (chạy tiếp cả khi đã rời trang)
     for (const id of Object.keys(syncTimers)) { clearTimeout(syncTimers[id]); syncNow(id); }
   };
-  paint(); wrapper.focus();
+  paint(); wrapper.focus({ preventScroll: true });
 }

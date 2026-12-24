@@ -2,6 +2,7 @@
 import { slotsForName } from "./grid-core.js";
 import { mountDossier } from "./dossier.js";
 import { h, dm, pill, initials, norm, safeUrl, cycleStrip, plural } from "./dom.js";
+import { icon } from "./icons.js";
 
 const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -41,7 +42,7 @@ export function studentReportPage(t) {
     open(list, focusId) { scs = list; focus = focusId; if (t.shell.current !== "profile") back = t.shell.current || "students"; t.shell.show("profile"); },
     render(el) {
       if (!scs.length) { studentsPage(t, el); return; }
-      mountDossier(ctx, scs, el, { head: true, focusId: focus, closeLabel: "← Back", onClose: () => t.shell.show(back) });
+      mountDossier(ctx, scs, el, { head: true, focusId: focus, closeLabel: [icon("left"), "Back"], onClose: () => t.shell.show(back) });
     },
   };
 }

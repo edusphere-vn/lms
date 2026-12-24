@@ -10,6 +10,7 @@ Firebase (Auth + Firestore, gói Spark), Cloudflare Pages/Worker, GitHub. Tên m
   - `firebase.js` kết nối Firebase và là nơi duy nhất nạp Firebase SDK (đổi phiên bản SDK chỉ sửa ở đây).
   - `data.js` hàm đọc dữ liệu và gọi Worker dùng chung (`docs`, `rowsOf`, `soft`, `writeInBatches`, `latestEnrollment`, `requireClaim`, `loadConfig`, `callApi`, ảnh).
   - `dom.js` dựng DOM và định dạng ngày, tiền; `appshell.js` khung thanh bên và thanh trên của mọi vai trò; `account.js` đổi mật khẩu.
+  - `icons.js` bộ icon SVG duy nhất (không dùng emoji hay ký tự làm icon).
   - `time-core.js` giờ Việt Nam: mọi "hôm nay" và "lớp đã bắt đầu chưa" đều tính theo đây, không theo múi giờ của máy.
   - `*-core.js` và `sessions-filter.js` logic thuần (không DOM, không Firebase), kiểm thử bằng `npm run test:core`.
   - `admin.js` (khung admin), `admin-entities.js` (trang danh mục, tài khoản), `admin-system.js` (nhập dữ liệu, sao lưu, kiểm tra Firebase đang chạy đúng luật), `rc-admin.js` (học bù, chuyển lớp, chặn trùng giờ) và các trang `*-admin.js`; `approvals.js` là hàng chờ duyệt bài test dùng ở hai trang.

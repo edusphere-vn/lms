@@ -16,23 +16,23 @@ let jwksCache = { at: 0, keys: null };
 async function getJwks() {
   if (jwksCache.keys && Date.now() - jwksCache.at < 3600_000) return jwksCache.keys;
   const res = await fetch(JWKS_URL);
-  if (!res.ok) throw new HttpError(502, "Không lấy được khóa xác thực");
+  if (!res.ok) throw new HttpError(502, "Could not load the sign-in keys");
   jwksCache = { at: Date.now(), keys: (await res.json()).keys };
   return jwksCache.keys;
 }
 
 export async function verifyIdToken(token, projectId) {
   const parts = (token || "").split(".");
-  if (parts.length !== 3) throw new HttpError(401, "Token không hợp lệ");
+  if (parts.length !== 3) throw new HttpError(401, "Your sign-in is not valid. Sign in again");
   const header = b64uToJson(parts[0]), claims = b64uToJson(parts[1]);
-  if (header.alg !== "RS256") throw new HttpError(401, "Token không hợp lệ");
+  if (header.alg !== "RS256") throw new HttpError(401, "Your sign-in is not valid. Sign in again");
   const jwk = (await getJwks()).find((k) => k.kid === header.kid);
-  if (!jwk) throw new HttpError(401, "Token không hợp lệ");
+  if (!jwk) throw new HttpError(401, "Your sign-in is not valid. Sign in again");
   const key = await crypto.subtle.importKey("jwk", jwk, RSA, false, ["verify"]);
   const ok = await crypto.subtle.verify(RSA.name, key, b64uToBytes(parts[2]), enc(`${parts[0]}.${parts[1]}`));
   const now = Math.floor(Date.now() / 1000);
   if (!ok || claims.aud !== projectId || claims.iss !== `https://securetoken.google.com/${projectId}`
-      || !claims.sub || claims.exp < now || claims.iat > now + 300) throw new HttpError(401, "Token không hợp lệ hoặc hết hạn");
+      || !claims.sub || claims.exp < now || claims.iat > now + 300) throw new HttpError(401, "Your session is not valid or has expired. Sign in again");
   return claims;
 }
 
@@ -54,7 +54,7 @@ async function getAccessToken(env) {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${head}.${body}.${bytesToB64u(sig)}` }),
   });
-  if (!res.ok) throw new HttpError(502, "Không lấy được quyền service account");
+  if (!res.ok) throw new HttpError(502, "The server could not get access to Google");
   accessCache = { at: Date.now(), token: (await res.json()).access_token };
   return accessCache.token;
 }
@@ -66,7 +66,7 @@ export async function google(env, url, method, payload) {
     body: JSON.stringify(payload),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new HttpError(res.status === 400 || res.status === 404 ? res.status : 502, data?.error?.message || "Lỗi Google API");
+  if (!res.ok) throw new HttpError(res.status === 400 || res.status === 404 ? res.status : 502, data?.error?.message || "Google API error");
   return data;
 }
 

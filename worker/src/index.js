@@ -41,19 +41,19 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     try {
       const path = new URL(request.url).pathname, route = ROUTES[path];
-      if (!route || request.method !== "POST") throw new HttpError(404, "Không tìm thấy");
-      if (!allowed.includes(origin)) throw new HttpError(403, "Origin không được phép");
+      if (!route || request.method !== "POST") throw new HttpError(404, "Not found");
+      if (!allowed.includes(origin)) throw new HttpError(403, "This website is not allowed to call the server");
       const token = (request.headers.get("authorization") || "").replace(/^Bearer /, "");
       const claims = await verifyIdToken(token, env.PROJECT_ID);
       const [handler, roles, raw] = route;
-      if (!roles.includes(claims.role)) throw new HttpError(403, "Chỉ admin được thực hiện");
+      if (!roles.includes(claims.role)) throw new HttpError(403, "Only an admin can do this");
       // raw routes read the request themselves (image upload) and may answer with a Response (image download)
       const out = await handler(env, raw ? request : await request.json(), claims);
       if (out instanceof Response) { for (const [k, v] of Object.entries(cors)) out.headers.set(k, v); return out; }
       return json(200, out);
     } catch (e) {
       if (e instanceof HttpError) return json(e.status, { error: e.message });
-      return json(500, { error: "Lỗi máy chủ" });
+      return json(500, { error: "Server error" });
     }
   },
 };

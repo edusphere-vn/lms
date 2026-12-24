@@ -60,6 +60,6 @@ test("AI loi thi bao 502, khong tra ve gi", async () => {
 });
 test("core: prompt khong chua HTML, textOf ghep cac khoi text", () => {
   const input = buildDraftInput({ session: SESSION, student: { fullName: "A" }, course: null, rc: null });
-  assert.match(input.system, /Không dùng HTML/);
+  assert.match(input.system, /No HTML/);
   assert.equal(textOf({ content: [{ type: "text", text: "a" }, { type: "tool_use" }, { type: "text", text: "b" }] }), "a\nb");
 });

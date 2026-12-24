@@ -16,6 +16,16 @@ export function todayPage(t, el) {
   const cycle = (sc, r) => (r ? [cycleStrip(r.seq, r.marks, { no: r.no }), h("span", { class: "note mono" }, `RC${r.no}, ${r.seq}/10`, absentNote(r.marks))] : h("span", { class: "note" }, "No cycle yet"));
   const reportBtn = (x, primary) => h("button", { class: "btn btn-xs " + (primary ? "btn-primary" : "btn-secondary"), type: "button", "data-open-report": x.id, onclick: () => t.openReport(x.id) }, t.doneOf(x) ? "View report" : "Write report");
 
+  // Real reports can fill a page: two lines of each part, the rest behind "Show all".
+  function lastClass({ date, topic, lesson, feedback }) {
+    const parts = [topic && h("b", { class: "clamp" }, topic), lesson && h("div", { class: "clamp" }, lesson), feedback && h("div", { class: "note clamp" }, feedback)].filter(Boolean);
+    const box = h("div", { class: "last-class" }, h("span", { class: "note" }, `Last class, ${dmy(date)}`), parts);
+    if ([topic, lesson, feedback].some((x) => x && (x.length > 120 || x.split("\n").length > 2))) {
+      const btn = h("button", { type: "button", class: "linkbtn", id: "lastClassMore", "aria-expanded": "false", onclick: () => { const open = box.classList.toggle("open"); btn.textContent = open ? "Show less" : "Show all"; btn.setAttribute("aria-expanded", String(open)); } }, "Show all");
+      box.append(btn);
+    }
+    return box;
+  }
   // The class that is on or comes next, with what the student did last time, so the teacher knows where to go on.
   function nextCard() {
     const x = sessions.filter((s) => classPhase(s) !== "past" && !s.scs.every((sc) => s.attendance?.[sc] === "Cancelled")).sort(byTime)[0];
@@ -27,7 +37,7 @@ export function todayPage(t, el) {
     return h("section", { class: `card next-class is-${on ? "now" : "next"}`, id: "nextClass", "data-id": x.id },
       h("div", { class: "next-when" }, when, h("b", { class: "mono" }, x.time || "—"), x.time ? h("span", { class: "note mono" }, `PH ${addMinutes(x.time, t.phOffset * 60)}`) : null),
       h("div", { class: "grow" }, h("h2", {}, names(x)), h("p", { class: "note" }, [x.scs.map((s) => t.courseOf[s]?.courseId).filter(Boolean).join(", "), `${x.minutes || 25} min`].filter(Boolean).join(", ")),
-        last ? h("div", { class: "last-class" }, h("span", { class: "note" }, `Last class, ${dmy(last.date)}`), h("div", {}, [last.topic, last.lesson].filter(Boolean).join(". ")), last.feedback ? h("div", { class: "note clamp" }, last.feedback) : null)
+        last ? lastClass(last)
           : h("p", { class: "note" }, "No report from an earlier class yet.")),
       meet ? h("div", { class: "page-actions" }, h("a", { class: "btn btn-primary btn-lg", href: meet, target: "_blank", rel: "noopener noreferrer" }, "Join class")) : h("span", { class: "note" }, "No class link yet"));
   }
